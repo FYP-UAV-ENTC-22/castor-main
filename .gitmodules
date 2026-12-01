@@ -16,6 +16,3 @@
 [submodule "components/planning/MARL_cooperative_aerial_manipulation_ext"]
 	path = components/planning/MARL_cooperative_aerial_manipulation_ext
 	url = https://github.com/FYP-UAV-ENTC-22/MARL_cooperative_aerial_manipulation_ext.git
-[submodule "legacy/drone-ops"]
-	path = legacy/drone-ops
-	url = https://github.com/FYP-UAV-ENTC-22/castor-drone-ops.git
