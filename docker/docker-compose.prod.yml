@@ -78,6 +78,8 @@ services:
       # Whole /dev plus cgroup rules instead of `devices:`, so the container
       # starts with the FC or UWB board unplugged and sees them when they appear.
       - /dev:/dev
+      # udev db: Qt SerialPort reads VID/PID from it; without it QGC can't autoconnect.
+      - /run/udev:/run/udev:ro
       - /tmp/.X11-unix:/tmp/.X11-unix     # QGroundControl (castor-qgc) on the host's display
       - qgc-home:/home/qgc
     device_cgroup_rules:
