@@ -12,6 +12,9 @@ only as a delay (release.actuation_delay). The USD change must happen between ph
 attribute inside a physics-step callback aborts the process (omni.physx handles the change notice mid-step), so
 request_release() only queues, and apply_due_releases() makes the change.
 
+Cuts: request_cut() is the same switch as a fault rather than a mechanism, for fault injection while flying: it ignores
+release.location and actuation_delay and goes through the same queue.
+
 Tension:
   * newton  (every model): the payload's Newton-Euler equations solved for non-negative tensions along each attached
             cable's direction at its anchor. Exact for massless cables while the payload touches nothing else; with
@@ -99,21 +102,37 @@ class RigRuntime:
         return anchors, np.array(mounts)
 
     # ---------------------------------------------------------------------------------------------------------------
-    def request_release(self, cable: int, end: str, t_command: float = None):
-        """Command the release mechanism at `end` ("drone" or "payload") of cable `cable`. Takes effect after
-        release.actuation_delay. Raises if the configured hardware has no mechanism there."""
+    def _now(self):
+        return self.time_fn() if self.time_fn is not None else self.t
+
+    def _check(self, cable, end):
         if end not in ENDS:
             raise ValueError(f"end must be one of {ENDS}, got {end!r}")
         if not 0 <= cable < self.n:
             raise ValueError(f"cable index {cable} out of range 0..{self.n - 1}")
+
+    def request_release(self, cable: int, end: str, t_command: float = None):
+        """Command the release mechanism at `end` ("drone" or "payload") of cable `cable`. Takes effect after
+        release.actuation_delay. Raises if the configured hardware has no mechanism there."""
+        self._check(cable, end)
         if not self.h.release_ends[ENDS.index(end)]:
             raise ValueError(f"release.location is {self.rig.release.location!r}: no mechanism at the {end} end")
-        t_command = self.t if t_command is None else t_command
+        t_command = self._now() if t_command is None else t_command
         self.pending.append([t_command + self.rig.release.actuation_delay, cable, end, t_command])
+
+    def request_cut(self, cable: int, end: str = "drone"):
+        """Fault: cable `cable` parts at `end` on the next apply_due_releases(), whatever release hardware the rig has.
+        Returns False, queueing nothing, if that cable is already detached or has a release or cut pending."""
+        self._check(cable, end)
+        if not self.attached[cable].all() or any(item[1] == cable for item in self.pending):
+            return False
+        now = self._now()
+        self.pending.append([now, cable, end, now])
+        return True
 
     def apply_due_releases(self, now=None):
         """Apply every queued release whose time has come. Call between physics steps, never from a physics callback."""
-        now = (self.time_fn() if self.time_fn is not None else self.t) if now is None else now
+        now = self._now() if now is None else now
         for item in list(self.pending):
             if item[0] <= now + 1e-9:
                 self._apply_release(item[1], item[2])

@@ -283,6 +283,13 @@ frame the planning policy uses until localization exists. The XRCE agent binds
 UDP on all interfaces (v2.4.3 has no bind option), so on a shared network
 firewall ports 8888-8899.
 
+Cable cuts, a fault injected from the simulator window (GUI only): with the
+Isaac window focused, `1`..`9` cut drone *k*'s cable at the drone end (it stays
+on the payload), `Shift+1`..`9` at the payload end. It works on any rig,
+whatever its `release.location`. The simulator disables that cable's joint
+between two physics steps and prints the cut with its simulated time. A cut is
+permanent for the run, and nothing in the stacks detects it.
+
 `components/simulation/tests/pegasus_ros2.py` is the bare plumbing check that
 target used to run: S500s publishing Pegasus' ROS topics, no PX4, no rig.
 
