@@ -48,7 +48,9 @@ install nor NVIDIA's asset pack is needed with the container.
 ## Layout
 
 Every piece of source lives under the component that owns it. Each component
-becomes one container; submodules sit inside the component that uses them.
+becomes one container; submodules sit inside the component that uses them. The
+ground station app is not a component: it never runs on a vehicle, so it sits
+at the top.
 
 ```
 castor-main/
@@ -69,7 +71,7 @@ castor-main/
 │       ├── pegasus_simulator/  (fork) PX4 + ROS 2 bridge for Isaac Sim
 │       ├── assets/           S500 and payload rig generator, PX4 SITL settings
 │       └── stack_sim/        the onboard stacks of a simulated team, on Pegasus + PX4 SITL
-└── legacy/drone-ops/         retired ArduCopter spike, historical record only
+└── castor-dashboard/         (castor-dashboard) ground station app: every drone's telemetry, RTK corrections; runs on a laptop, never on a Pi
 ```
 
 Two rules hold across the workspace:
@@ -139,7 +141,7 @@ log.
 ## Hardware status
 
 **No flight-ready aircraft currently exists.** The earlier ArduCopter rig is
-retired (see `legacy/drone-ops/`). Three Holybro Pixhawk 6C mini units are on
+retired; its repo, castor-drone-ops, is kept as a historical record. Three Holybro Pixhawk 6C mini units are on
 order. Anything that arms a vehicle or spins motors is props-off until a written
 bench procedure exists for the new hardware.
 
