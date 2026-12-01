@@ -19,3 +19,6 @@
 [submodule "castor-dashboard"]
 	path = castor-dashboard
 	url = https://github.com/FYP-UAV-ENTC-22/castor-dashboard.git
+[submodule "castor-cad"]
+	path = castor-cad
+	url = https://github.com/FYP-UAV-ENTC-22/castor-cad.git
