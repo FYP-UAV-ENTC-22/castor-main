@@ -6,7 +6,8 @@
 //             cable tie point). It gets that point's position and velocity, and its setpoint is for that point;
 //             RAPTOR flies the body origin, so the setpoint is moved back by the same offset.
 //   filter    a first-order low-pass on the velocity feedforward: the raw one (increment / dt) rocks the S500.
-//   goal box  goals outside the positions seen in training are clamped into them.
+//   goal box  the payload positions seen in training: long goals are flown as legs that fit it (legs.hpp), or,
+//             with legs off, goals are clamped into it.
 
 #pragma once
 

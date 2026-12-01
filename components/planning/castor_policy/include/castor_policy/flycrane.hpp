@@ -98,12 +98,13 @@ inline std::vector<float> frame(const Vec3 &load_position, const Quat &load_orie
   return f;
 }
 
-// The last `length` frames, oldest first.
+// The last `length` entries (frames, or the samples they are built from), oldest first.
+template <typename T = std::vector<float>>
 class History {
 public:
   explicit History(std::size_t length) : length_(length) {}
   void clear() { frames_.clear(); }
-  void push(const std::vector<float> &f) {
+  void push(const T &f) {
     if (frames_.empty()) {
       frames_.assign(length_, f);  // first push after a reset fills every slot
       return;
@@ -111,7 +112,8 @@ public:
     frames_.pop_front();
     frames_.push_back(f);
   }
-  std::vector<float> flat() const {
+  const std::deque<T> &items() const { return frames_; }
+  std::vector<float> flat() const {  // T = frames only
     std::vector<float> out;
     for (const auto &f : frames_) out.insert(out.end(), f.begin(), f.end());
     return out;
@@ -119,8 +121,32 @@ public:
 
 private:
   std::size_t length_;
-  std::deque<std::vector<float>> frames_;
+  std::deque<T> frames_;
 };
+
+// What one frame is built from, in the world frame.
+struct Sample {
+  Vec3 load_position{};
+  Quat load_orientation{};
+  BodyState own{};  // the policy's point on the drone (flight.hpp)
+};
+
+// The observation from the last samples, oldest first, in a frame whose origin sits at `origin` (world frame):
+// positions are shifted by it, rotations and velocities are not, and the goal error is the same in any frame. The
+// goal is applied to every frame, as in the env, where it never changes within an episode.
+inline std::vector<float> observation(const std::deque<Sample> &samples, const std::vector<float> &one_hot,
+                                      const Vec3 &origin, const Vec3 &goal_position, const Quat &goal_orientation) {
+  const auto shift = [&origin](const Vec3 &p) -> Vec3 { return {p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]}; };
+  std::vector<float> out;
+  for (const auto &s : samples) {
+    BodyState own = s.own;
+    own.position = shift(own.position);
+    const auto f = frame(shift(s.load_position), s.load_orientation, one_hot, own, shift(goal_position),
+                         goal_orientation);
+    out.insert(out.end(), f.begin(), f.end());
+  }
+  return out;
+}
 
 // The env's _update_setpoints: an absolute position setpoint the policy nudges.
 struct Setpoint {
