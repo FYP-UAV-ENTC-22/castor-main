@@ -69,6 +69,8 @@ castor-main/
 │       ├── pegasus_simulator/  (fork) PX4 + ROS 2 bridge for Isaac Sim
 │       ├── assets/           S500 and payload rig generator, PX4 SITL settings
 │       └── stack_sim/        the onboard stacks of a simulated team, on Pegasus + PX4 SITL
+└── ground_station/
+    └── castor-dashboard/     (castor-dashboard) ground station app: every drone's telemetry, RTK corrections; runs on a laptop, never on a Pi
 ```
 
 Two rules hold across the workspace:
