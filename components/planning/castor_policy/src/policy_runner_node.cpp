@@ -24,6 +24,12 @@
 // The hand-over check (own cable taut, payload clear of the ground) is computed in
 // every mode from the model's rig geometry and reported on the status.
 //
+// Goals: with the model's goal box, a goal of any distance is flown as straight legs
+// that each fit the box, every leg in its own frame (legs.hpp); only the policy's
+// observation is in that frame. The goal is held at or above the box floor. Status
+// and goal_reached are about the commanded goal, not the leg. leg_box_fraction 0 flies
+// in the world frame instead, with the goal clamped into the box.
+//
 // Step trigger (step_trigger): "timer" (default, a Pi) runs a wall-clock timer at
 // rate_hz. "payload" (stack_sim) runs one step per new payload pose: the simulator
 // publishes it every 1/rate_hz of simulated time, so the policy steps on the time
@@ -51,6 +57,7 @@
 #include "castor_interfaces/msg/position_setpoint.hpp"
 #include "castor_policy/flight.hpp"
 #include "castor_policy/flycrane.hpp"
+#include "castor_policy/legs.hpp"
 #include "castor_policy/lift.hpp"
 #include "castor_policy/team.hpp"
 #include "geometry_msgs/msg/pose_stamped.hpp"
@@ -114,6 +121,15 @@ public:
     speed_hard_ = declare_parameter<double>("drone_speed_limit", 0.0);
     goal_lo_ = vec3_param("goal_box_min");
     goal_hi_ = vec3_param("goal_box_max");
+    // Long goals as legs, each spanning at most this fraction of the goal box per axis (legs.hpp); <= 0: no legs.
+    double leg_fraction = declare_parameter<double>("leg_box_fraction", 0.5);
+    if (leg_fraction > 1.0) {
+      RCLCPP_WARN(get_logger(), "leg_box_fraction %.2f would leave the goal box; using 1.0", leg_fraction);
+      leg_fraction = 1.0;
+    }
+    if (goal_lo_ && goal_hi_ && leg_fraction > 0.0) {
+      leg_cfg_ = castor_policy::LegConfig{*goal_lo_, *goal_hi_, leg_fraction};
+    }
     // "Goal reached", the env's goal_achieved_range / goal_achieved_ori_range.
     goal_pos_tol_ = declare_parameter<double>("goal_position_tolerance", 0.3);
     goal_ori_tol_ = declare_parameter<double>("goal_orientation_tolerance", 0.4);
@@ -142,7 +158,7 @@ public:
 
     one_hot_ = castor_policy::one_hot(team_size_, team_index_);  // throws on a bad team config
     expected_dim_ = castor_policy::expected_obs_dim(frame_base, team_size_, history_len_);
-    history_ = castor_policy::History(static_cast<std::size_t>(history_len_));
+    history_ = castor_policy::History<castor_policy::Sample>(static_cast<std::size_t>(history_len_));
     obs_.assign(expected_dim_, 0.0f);
 
     std::string hot;
@@ -350,10 +366,14 @@ private:
     map_to_odom_ = frame;
   }
 
-  // The commanded goal position, clamped into the box the policy saw in training when the model gives one.
+  // The goal flown to (world frame). With legs only held at or above the box floor, the lowest payload height
+  // training saw; without them clamped into the box, when the model gives one.
   Vec3 goal_position() const {
-    const Vec3 g = vec(command_->msg.goal.position);
-    return goal_lo_ && goal_hi_ ? castor_policy::clamp_box(g, *goal_lo_, *goal_hi_) : g;
+    Vec3 g = vec(command_->msg.goal.position);
+    if (!goal_lo_ || !goal_hi_) return g;
+    if (!leg_cfg_) return castor_policy::clamp_box(g, *goal_lo_, *goal_hi_);
+    g[2] = std::max(g[2], (*goal_lo_)[2]);
+    return g;
   }
 
   void update_goal_errors() {
@@ -531,24 +551,30 @@ private:
       sp_.yaw = hold_.yaw;  // the heading the drone has been holding
       filtered_velocity_ = {0.0, 0.0, 0.0};
       history_.clear();
+      legs_.reset();  // planned afresh from where the payload is now
       policy_pending_ = false;
       RCLCPP_INFO(get_logger(), "policy: started at (%.2f, %.2f, %.2f), yaw %.2f; step %.3f m, speed cap %.2f m/s, "
                   "velocity filter %.2f s, drone speed limit %.2f to %.2f m/s", point.position[0], point.position[1],
                   point.position[2], sp_.yaw, step_scale_, max_speed_, velocity_filter_s_, speed_soft_, speed_hard_);
     }
-    const Vec3 goal = goal_position();
-    if (goal != last_goal_) {
-      const Vec3 asked = vec(command_->msg.goal.position);
-      if (goal != asked) {
-        RCLCPP_WARN(get_logger(), "goal (%.2f, %.2f, %.2f) is outside the trained box; flying to (%.2f, %.2f, %.2f)",
-                    asked[0], asked[1], asked[2], goal[0], goal[1], goal[2]);
-      }
-      last_goal_ = goal;
-    }
     const auto &load = payload_pose_->msg.pose;
-    history_.push(castor_policy::frame(vec(load.position), quat(load.orientation), one_hot_, point, goal,
-                                       quat(command_->msg.goal.orientation)));
-    obs_ = history_.flat();
+    const Vec3 load_position = vec(load.position);
+    const Quat goal_orientation = quat(command_->msg.goal.orientation);
+    const Vec3 goal = goal_position();
+    if (!legs_ || goal != legs_->goal) {
+      plan_legs(load_position, goal);
+    } else if (!legs_->last()) {
+      const Vec3 end = legs_->to();
+      const Vec3 d{end[0] - load_position[0], end[1] - load_position[1], end[2] - load_position[2]};
+      if (castor_policy::norm(d) < goal_pos_tol_ &&
+          castor_policy::angle_between(goal_orientation, quat(load.orientation)) < goal_ori_tol_) {
+        ++legs_->index;
+        log_leg("reached", load_position);
+      }
+    }
+    const Vec3 origin = leg_cfg_ ? castor_policy::leg_origin(*legs_, *leg_cfg_) : Vec3{0.0, 0.0, 0.0};
+    history_.push({load_position, quat(load.orientation), point});
+    obs_ = castor_policy::observation(history_.items(), one_hot_, origin, legs_->to(), goal_orientation);
 
     std::vector<float> action;
     const auto t0 = Clock::now();
@@ -581,6 +607,28 @@ private:
     hold_.velocity = filtered_velocity_;
     hold_.yaw = sp_.yaw;
     return true;
+  }
+
+  // A straight move from the payload to `goal`, in legs when the model gives a goal box.
+  void plan_legs(const Vec3 &payload, const Vec3 &goal) {
+    legs_ = leg_cfg_ ? castor_policy::plan_legs(payload, goal, *leg_cfg_) : castor_policy::Legs{payload, goal};
+    const Vec3 asked = vec(command_->msg.goal.position);
+    if (goal != asked) {
+      RCLCPP_WARN(get_logger(), "goal (%.2f, %.2f, %.2f) is %s; flying to (%.2f, %.2f, %.2f)", asked[0], asked[1],
+                  asked[2], leg_cfg_ ? "below the trained box floor" : "outside the trained box", goal[0], goal[1],
+                  goal[2]);
+    }
+    RCLCPP_INFO(get_logger(), "goal (%.2f, %.2f, %.2f) from the payload at (%.2f, %.2f, %.2f): %d leg%s", goal[0],
+                goal[1], goal[2], payload[0], payload[1], payload[2], legs_->count, legs_->count == 1 ? "" : "s");
+    log_leg("start", payload);
+  }
+
+  void log_leg(const char *what, const Vec3 &payload) {
+    if (!leg_cfg_) return;
+    const Vec3 to = legs_->to(), o = castor_policy::leg_origin(*legs_, *leg_cfg_);
+    RCLCPP_INFO(get_logger(), "leg %s: payload at (%.2f, %.2f, %.2f); leg %d/%d to (%.2f, %.2f, %.2f), frame origin "
+                "(%.2f, %.2f, %.2f)", what, payload[0], payload[1], payload[2], legs_->index + 1, legs_->count, to[0],
+                to[1], to[2], o[0], o[1], o[2]);
   }
 #endif
 
@@ -678,8 +726,10 @@ private:
   double speed_soft_{0.0}, speed_hard_{0.0}, max_limited_speed_{0.0};
   uint32_t speed_limited_steps_{0};
   std::string own_source_{"localization"};
-  Vec3 point_local_{}, filtered_velocity_{}, last_goal_{};
+  Vec3 point_local_{}, filtered_velocity_{};
   std::optional<Vec3> goal_lo_, goal_hi_;
+  std::optional<castor_policy::LegConfig> leg_cfg_;  // none: no goal box, or legs turned off
+  std::optional<castor_policy::Legs> legs_;           // the move being flown
   double command_timeout_s_{0.5}, state_timeout_s_{0.2};
   bool run_inference_{false};
   std::vector<float> one_hot_, obs_;
@@ -687,7 +737,7 @@ private:
   bool model_loaded_{false}, obs_ok_{false};
   double last_inference_ms_{-1.0};
 
-  castor_policy::History history_{3};
+  castor_policy::History<castor_policy::Sample> history_{3};
   castor_policy::Setpoint sp_;    // the policy's own integrator
   castor_policy::Setpoint hold_;  // what is published: world frame, body origin
   bool hold_valid_{false};        // hold_ and local_ are anchored

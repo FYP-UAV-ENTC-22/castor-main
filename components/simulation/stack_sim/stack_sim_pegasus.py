@@ -33,6 +33,9 @@ RC or ground station, no auto-disarm, the GNSS receiver and EKF2 height source, 
 vehicle file decides (rotor positions and yaw moments, hover throttle with the drone's share of the payload,
 IMU_GYRO_RATEMAX and IMU_INTEG_RATE = the physics rate, 400 Hz).
 
+In the GUI, keys 1..9 cut drone<k>'s cable while it runs (Shift: at the payload end), a fault injected from the
+simulator alone (CableCutKeys).
+
 The loop is held to real time unless --fast: in lockstep the simulator sets PX4's pace, and the onboard stacks' links
 and timeouts run on wall time. The real-time factor is printed every 2500 steps; below 1 the simulator cannot keep up.
 """
@@ -276,6 +279,47 @@ class RobotDomainGroundTruth:
             self.rclpy.shutdown(context=ctx)
 
 
+class CableCutKeys:
+    """Cut a cable from the keyboard, GUI only, with the Isaac window focused: 1..9 cut drone<k>'s cable at the drone
+    end (it stays on the payload), Shift+1..9 at the payload end. A cut is a fault, not the release hardware, so it works
+    whatever the rig's release.location. The key only queues it (RigRuntime.request_cut); step() applies it between
+    physics steps and prints it with its simulated time. A cut is permanent for the run. A distance cable is one joint,
+    so the end only decides which end the drawn cable hangs from."""
+
+    def __init__(self, rig_rt):
+        import carb.input
+        import omni.appwindow
+
+        self.rig_rt, self.reported = rig_rt, len(rig_rt.events)
+        self._ci = carb.input
+        self._input = carb.input.acquire_input_interface()
+        self._keyboard = omni.appwindow.get_default_app_window().get_keyboard()
+        self._sub = self._input.subscribe_to_keyboard_events(self._keyboard, self._on_key)
+        self._digits = {getattr(carb.input.KeyboardInput, f"KEY_{k}"): k for k in range(1, min(rig_rt.n, 9) + 1)}
+        print(f"[keys] 1-{len(self._digits)} cut drone<k>'s cable at the drone end, Shift+1-{len(self._digits)} at the "
+              "payload end (Isaac window focused)")
+
+    def _on_key(self, event, *args):
+        if event.type == self._ci.KeyboardEventType.KEY_PRESS and event.input in self._digits:
+            k = self._digits[event.input]
+            end = "payload" if event.modifiers & self._ci.KEYBOARD_MODIFIER_FLAG_SHIFT else "drone"
+            if not self.rig_rt.request_cut(k - 1, end):
+                print(f"[keys] drone{k}'s cable is already cut")
+        return True
+
+    def step(self):
+        """Call from the stepping loop, before world.step()."""
+        self.rig_rt.apply_due_releases()
+        for _t_command, t_applied, cable, end in self.rig_rt.events[self.reported:]:
+            print(f"[keys] cut drone{cable + 1}'s cable at the {end} end at t={t_applied:.3f} s")
+        self.reported = len(self.rig_rt.events)
+
+    def close(self):
+        if self._sub is not None:
+            self._input.unsubscribe_to_keyboard_events(self._keyboard, self._sub)
+            self._sub = None
+
+
 def px4_instances(n):
     """Environment per PX4 instance: .stack_sim/px4.env where it has one, otherwise the scheme stack_sim.sh uses."""
     instances = castor_px4.read_env_file(args.px4_env) if os.path.exists(args.px4_env) else {}
@@ -406,6 +450,8 @@ def main():
         set_camera_view(eye=centre + np.array([1.5 + 1.6 * span, -(1.5 + 1.6 * span), 1.0 + 0.9 * span]),
                         target=centre, camera_prim_path="/OmniverseKit_Persp")
 
+    cut_keys = CableCutKeys(rig_rt) if rig_rt is not None and not args.headless else None
+
     timeline = omni.timeline.get_timeline_interface()
     timeline.play()
     render_every = max(1, args.render_every)
@@ -416,6 +462,8 @@ def main():
     wall0, steps = time.perf_counter(), 0
     try:
         while simulation_app.is_running() and (args.duration <= 0 or world.current_time < args.duration):
+            if cut_keys is not None:
+                cut_keys.step()
             render = not args.headless and steps % render_every == 0
             if rig_rt is not None and render:
                 rig_rt.update_visuals()
@@ -432,6 +480,8 @@ def main():
         print("[stack_sim] interrupted")
     finally:
         timeline.stop()  # Pegasus' PX4 backends kill their PX4 instances on stop
+        if cut_keys is not None:
+            cut_keys.close()
         if robot_gt is not None:
             robot_gt.close()
     wall = time.perf_counter() - wall0

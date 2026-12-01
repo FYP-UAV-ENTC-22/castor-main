@@ -69,7 +69,7 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("record", default_value="false"),
         DeclareLaunchArgument("update_gate_path", default_value="/run/castor/update_gate"),
-        DeclareLaunchArgument("takeoff_height", default_value="2.0"),
+        DeclareLaunchArgument("takeoff_height", default_value="4.0"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         component_group("system", [supervisor, mission, recorder]),
     ])

@@ -47,6 +47,22 @@ repo root, baked into the planning image and overridable by mounting
 manifest says how to fly the policy on this airframe (`flight.hpp`): the point
 on the drone the policy calls its position (its setpoint is moved back to the
 body origin for RAPTOR), the step scale, an optional speed cap, a low-pass on
-the velocity feedforward, the box goals are clamped into, and the task's drone
-speed limits: the setpoint's step shrinks above the soft limit and stops at the
-hard one, where training would have ended the episode.
+the velocity feedforward, the goal box (the payload positions training covered),
+and the task's drone speed limits: the setpoint's step shrinks above the soft limit
+and stops at the hard one, where training would have ended the episode.
+
+### Long goals: legs in a moving frame
+
+Training starts and ends every episode inside the goal box, in a frame fixed to
+the env. A goal of any distance is therefore flown as straight legs
+(`legs.hpp`), each spanning at most `leg_box_fraction` of the box on every axis
+(default 0.5), and each leg in its own frame: the world shifted so the leg's
+midpoint sits at the box centre. When the payload is within the goal tolerance of
+a leg's end (`goal_position_tolerance` / `goal_orientation_tolerance`, the env's
+goal_achieved), the next leg and its frame are taken; every leg asks for the
+goal's orientation. Only the policy's observation is in the leg frame, its three
+history frames all rendered in the current one; setpoints, odometry, commands and
+status stay in the world frame, and `goal_reached` is about the commanded goal.
+The goal is held at or above the box floor. Leg starts and arrivals are logged.
+`leg_box_fraction: 0` flies in the world frame with the goal clamped into the box,
+as before.
