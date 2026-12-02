@@ -97,7 +97,7 @@ ros2 launch vehicle_launch vehicle.launch.py
 ```
 
 Or open `.devcontainer/<component>/` in VS Code ("Reopen in Container").
-Dev containers mount `deploy/robot.laptop.yaml` unless `CASTOR_ROBOT_CONFIG`
+Dev containers mount `docker/robot.laptop.yaml` unless `CASTOR_ROBOT_CONFIG`
 points elsewhere.
 
 ## Running the stack on a laptop

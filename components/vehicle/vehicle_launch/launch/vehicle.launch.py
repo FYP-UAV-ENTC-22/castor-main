@@ -1,6 +1,6 @@
 """Vehicle component: the PX4 link and everything that talks to the flight controller.
 
-Driven entirely by robot.yaml (see deploy/robot.example.yaml):
+Driven entirely by robot.yaml (see components/common/config/robot.example.yaml):
 
   fc.enabled          start the Micro XRCE-DDS agent (serial for a real FC, udp for PX4 SITL)
   mavlink.enabled     start mavlink-router: FC MAVLink port -> UDP, for QGroundControl

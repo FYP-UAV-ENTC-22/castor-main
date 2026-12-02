@@ -8,7 +8,7 @@
 # robot.yaml (default /etc/castor/robot.yaml) is the one per-robot file: id,
 # namespace, team slot, device paths, zenoh peers. Edit it, then restart the stack.
 #
-# Variables (deploy/pi/stack.env on a Pi, or the environment):
+# Variables (/etc/castor/stack.env on a Pi, or the environment):
 #   CASTOR_REGISTRY      default ghcr.io/fyp-uav-entc-22
 #   CASTOR_TAG           default main; use sha-<rev> to freeze a fleet, local for your own builds
 #   CASTOR_ROBOT_CONFIG  default /etc/castor/robot.yaml
@@ -18,8 +18,9 @@
 #   ZENOH_BRIDGE_IMAGE   default ghcr.io/fyp-uav-entc-22/zenoh-bridge-ros2dds:1.10.1, CI's tagged
 #                        mirror of eclipse/zenoh-bridge-ros2dds:1.10.1 (digest pinned in images.yml)
 #
-# Nothing here pulls on its own: images change only when someone runs
-# deploy/pi/castor-update.sh (or `docker compose pull`).
+# Nothing here pulls on its own: images change only when someone deploys a release
+# from the dashboard (castor-update on the Pi), or runs `docker compose pull`. A release
+# pins every image here by digest through an override file (castor-dashboard).
 
 name: castor
 
