@@ -46,12 +46,12 @@ Keep those numbers in step if you change one.
 | Image | Contains | Runs |
 |---|---|---|
 | `castor-vehicle` | Micro XRCE-DDS Agent v2.4.3, `px4_msgs` from the PX4 submodule, `castor_vehicle_interface`, mavlink-router, QGroundControl 5.1.4, openocd/st-flash | `vehicle_launch vehicle.launch.py` |
-| `castor-localization` | heartbeat only (empty for now) | `localization_launch localization.launch.py` |
+| `castor-localization` | `castor_localization`: places PX4's estimate in the team's world frame | `localization_launch localization.launch.py` |
 | `castor-planning` | `castor_policy` + ONNX Runtime 1.30.0 | `planning_launch planning.launch.py` |
 | `castor-system` | `castor_supervisor` (YASMIN 6 + BehaviorTree.CPP 4), rosbag2 + MCAP | `system_launch system.launch.py` |
 
 Each is published for `linux/amd64` and `linux/arm64` under one tag:
-`ghcr.io/fyp-uav-entc-22/castor-<component>:{main,sha-<rev>,v*}`. An amd64
+`ghcr.io/fyp-uav-entc-22/castor-<component>:<version>` (and `:main`, the newest). An amd64
 image does not run on a Pi (`exec format error`); the multi-arch tag makes
 each machine pull its own variant.
 
@@ -65,6 +65,7 @@ docker/
   docker-compose.prod.yml     the onboard stack (Pis, or a laptop next to the simulator)
   docker-compose.dev.yml      dev containers with the repo mounted at /home/ws
   build_runtime.sh            build/test/push the -final images (local and CI)
+  changed_components.sh       which images a branch changes, which VERSION to raise (make versions)
   build_dev.sh                build the -dev images
   castor_env.sh               sourced by every entrypoint: ROS + robot.yaml
 .devcontainer/<component>/
@@ -125,6 +126,46 @@ slower than native.
 docker/build_runtime.sh --platform linux/arm64 --push --tag test-mine vehicle   # after docker login ghcr.io
 ```
 
+## Versions
+
+Each component has its own version in `components/<component>/VERSION`, three
+numbers you raise by hand in the same PR as the change:
+
+| Change | From 1.0.1 to |
+|---|---|
+| bug fix | 1.0.2 |
+| feature | 1.1.0 |
+| major | 2.0.0 |
+
+CI builds a component only when something inside its image changed, and fails the
+PR if its `VERSION` was not raised. `make versions` tells you the same before you
+push. What counts:
+
+- `components/<component>/`, `.devcontainer/<component>/deps/`, and `models/` for
+  planning: that component alone. The `PX4-Autopilot` pin counts for vehicle
+  (`px4_msgs` is made from it).
+- `components/common/castor_common`, `castor_interfaces`, the onboard part of the
+  Dockerfile and the few files it copies: all four, because all four images
+  contain them. Raise all four.
+- Docs, tests, `robot.yaml` examples, compose files, build scripts, the
+  simulation: none.
+
+The exact list is `castor_image_inputs` in [buildx_common.sh](buildx_common.sh),
+used by CI and by local builds. A merge to `main` publishes every version that is
+not on GHCR yet; a published version is never overwritten. The image carries its
+version and an id of the ROS messages it was built with (labels
+`org.opencontainers.image.version` and `org.castor.interfaces`), so the dashboard
+can show one and refuse to mix the other.
+
+## Which containers run where
+
+`docker-compose.prod.yml` starts vehicle, system and the zenoh bridge everywhere.
+Localization and planning are in the compose profile `drone`: a drone's Pi runs
+them, the payload's Pi does not. On a Pi `castor-update` picks the profile from
+`zenoh.role` in robot.yaml; `COMPOSE_PROFILES` in `/etc/castor/stack.env`
+overrides it. `make stack-up` runs a drone; `COMPOSE_PROFILES= make stack-up` runs
+what the payload does.
+
 ## Images are always tagged
 
 No build leaves an untagged image behind. Onboard images are built by the
@@ -134,7 +175,7 @@ that image is dangling; `castor-update` on a Pi does the same for what it
 replaced. The zenoh bridge comes from our mirror,
 `ghcr.io/fyp-uav-entc-22/zenoh-bridge-ros2dds:1.10.1` (the upstream image,
 unchanged, under a tag). CI pushes per-arch `sha-<rev>-<arch>` tags and the
-multi-arch `main` / `sha-<rev>`, with no attestations; its build cache lives in
+multi-arch `<version>` / `main` / `sha-<rev>`, with no attestations; its build cache lives in
 the GitHub Actions cache, not on GHCR.
 
 Containers share the host's PID namespace (`pid: host`), so `pkill -f` on the

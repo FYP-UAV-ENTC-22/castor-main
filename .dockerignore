@@ -17,6 +17,8 @@ components/vehicle/tools
 components/planning/MARL_cooperative_aerial_manipulation_ext
 components/planning/skrl
 **/README.md
+# a label, passed in as a build argument (docker/build_runtime.sh)
+components/*/VERSION
 # model test vectors and training traces stay out of the image
 models/**/*.npz
 **/__pycache__

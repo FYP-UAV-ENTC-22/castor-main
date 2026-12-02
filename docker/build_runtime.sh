@@ -57,16 +57,20 @@ if [ -n "$arch_tag" ] && [[ "$platform" == *,* ]]; then
     die "--push-arch takes a single platform"
 fi
 
-revision="$(castor_revision)"
+interfaces="$(castor_interfaces_id)"
 builder="$("$CASTOR_ROOT/docker/ensure_builder.sh")"
 arch="${platform//linux\//}"; arch="${arch//,/-}"; arch="${arch//\//}"
 
 for c in "${components[@]}"; do
     image="$(castor_image "$c")"
     castor_prepare_component "$c"
+    revision="$(castor_revision "$c")"
+    version="$(castor_version "$c")"
+    [[ "$revision" != *-dirty ]] || version="$version-dirty"
     common=(-f "$CASTOR_ROOT/docker/Dockerfile" --platform "$platform" --builder "$builder"
             --provenance=false --sbom=false
-            --build-arg "COMPONENT=$c" --build-arg "CASTOR_REVISION=$revision")
+            --build-arg "COMPONENT=$c" --build-arg "CASTOR_REVISION=$revision"
+            --build-arg "CASTOR_VERSION=$version" --build-arg "CASTOR_INTERFACES=$interfaces")
 
     if [ "$cache" -eq 1 ]; then
         common+=(--cache-from "type=gha,scope=$c-$arch" --cache-to "type=gha,scope=$c-$arch,mode=max")
@@ -77,7 +81,7 @@ for c in "${components[@]}"; do
         docker buildx build "${common[@]}" --target component-test --output type=cacheonly "$CASTOR_ROOT"
     fi
 
-    say "Building $c-final ($platform, revision $revision)"
+    say "Building $c-final $version ($platform, revision $revision)"
     if [ -n "$arch_tag" ]; then
         docker buildx build "${common[@]}" --target "$c-final" -t "$image:$arch_tag-$arch" --push "$CASTOR_ROOT"
     elif [ "$push" -eq 1 ]; then

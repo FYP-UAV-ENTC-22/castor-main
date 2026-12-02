@@ -7,6 +7,10 @@ mission-resilience (MRM) behaviour. Runs on every drone's Raspberry Pi.
 The flight controller handles emergencies first and directly; this component
 follows it into its emergency states and is never in the emergency path itself.
 
+The payload's Pi (`zenoh.role: payload`) runs only the vehicle and system
+components: its supervisor waits for vehicle alone, and the mission node does not
+start there.
+
 Two nodes:
 
 - `supervisor`: the state machine above. It follows the FC and owns the update
