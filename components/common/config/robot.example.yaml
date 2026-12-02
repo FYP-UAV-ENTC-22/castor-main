@@ -4,6 +4,9 @@
 #
 # `castor-config check` (inside any CASTOR container) validates it. Unknown keys
 # are errors, so typos fail loudly instead of falling back to defaults.
+#
+# On a Pi the dashboard's "Set up" writes this file (castor-dashboard,
+# gcs/swarmgcs/fleet.py robot_yaml): a new key added here goes there too.
 
 robot:
   id: 1                  # unique in the fleet, >= 1. Should match the FC's MAV_SYS_ID.

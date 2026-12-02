@@ -114,16 +114,17 @@ selected topics between drones and the ground station. Images are multi-arch
 
 Robot identity (id, ROS namespace, the policy's team slot, device paths) comes
 from one mounted file, `/etc/castor/robot.yaml`; see
-[deploy/robot.example.yaml](deploy/robot.example.yaml).
+[components/common/config/](components/common/config/README.md).
 
 ```bash
 make help                 # every target
 make images-test          # build and test the four images locally
-make stack-up             # run them here, against deploy/robot.laptop.yaml
+make stack-up             # run them here, against docker/robot.laptop.yaml
 ```
 
 - [docker/README.md](docker/README.md): images, dev containers, adding dependencies.
-- [deploy/README.md](deploy/README.md): setting up a Pi, robot.yaml, updating (always manual).
+- [components/common/config/README.md](components/common/config/README.md): robot.yaml, Pi models, the bridge roles, FC settings.
+- [castor-dashboard](castor-dashboard/README.md): setting up a Pi, releases and deploying them (always manual).
 
 ## Running a training smoke test
 

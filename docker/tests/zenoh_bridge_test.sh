@@ -1,8 +1,8 @@
 #!/bin/bash
 # End-to-end test of the zenoh bridge between a drone and the ground station.
 #
-#   deploy/tests/zenoh_bridge_test.sh --local                 everything on this machine
-#   deploy/tests/zenoh_bridge_test.sh --remote drone1@192.168.1.8 [--multicast]
+#   docker/tests/zenoh_bridge_test.sh --local                 everything on this machine
+#   docker/tests/zenoh_bridge_test.sh --remote drone1@192.168.1.8 [--multicast]
 #
 # --local   two DDS domains on one host stand in for two hosts: the ground station
 #           (domain 20, bridge on 7447) and drone2 (domain 21, bridge on 7448,

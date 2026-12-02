@@ -21,7 +21,7 @@ x-dev-service: &dev-service
     DISPLAY: ${DISPLAY:-}
   volumes:
     - ..:/home/ws
-    - ${CASTOR_ROBOT_CONFIG:-../deploy/robot.laptop.yaml}:/etc/castor/robot.yaml:ro
+    - ${CASTOR_ROBOT_CONFIG:-./robot.laptop.yaml}:/etc/castor/robot.yaml:ro
     - /tmp/.X11-unix:/tmp/.X11-unix
     - /dev:/dev
   device_cgroup_rules:

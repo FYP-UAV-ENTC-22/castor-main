@@ -254,10 +254,12 @@ def load(path: str | None = None) -> RobotConfig:
         raise ConfigError(
             f"{path} is a directory, not a file. The host file was missing when the container "
             f"started, so Docker created an empty directory in its place. Remove that directory "
-            f"on the host and create the file from deploy/robot.example.yaml.")
+            f"on the host and create the file (on a Pi: the dashboard's Set up; else from "
+            f"castor-main's components/common/config/robot.example.yaml).")
     if not os.path.exists(path):
         raise ConfigError(
-            f"robot config not found at {path}. Create it from deploy/robot.example.yaml, "
+            f"robot config not found at {path}. On a Pi the dashboard's Set up writes it; else "
+            f"create it from castor-main's components/common/config/robot.example.yaml, "
             f"or point {ENV_PATH} at another file.")
     try:
         with open(path, encoding="utf-8") as f:
