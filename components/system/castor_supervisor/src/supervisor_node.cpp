@@ -7,7 +7,7 @@
 // The supervisor commands nothing on the vehicle: arming, take-off and landing
 // are done by the operator / ground station and PX4. It follows the FC's state,
 // tells the team what it is doing (<ns>/system/state), and owns the update gate
-// (/run/castor/update_gate) that castor-update.sh checks before restarting the
+// (/run/castor/update_gate) that castor-update checks before restarting the
 // stack.
 
 #include <algorithm>
@@ -241,7 +241,7 @@ private:
     state_pub_->publish(s);
   }
 
-  // "allow|deny <unix seconds> <state>", written atomically. castor-update.sh
+  // "allow|deny <unix seconds> <state>", written atomically. castor-update
   // only proceeds on a fresh "allow".
   void write_gate() {
     std::string state;
