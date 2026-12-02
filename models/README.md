@@ -59,7 +59,7 @@ another model without a new image, put its package there and either write `DEFAU
 - **stack_sim**: `components/simulation/stack_sim/stack_sim.sh up` copies the chosen package (`--model
   <name>/<version>` or a path; default: `DEFAULT` here) into each simulated drone's models directory, so stack_sim
   always flies the repo's copy, with no image rebuild.
-- **Pi**: the image's copy flies by default. `deploy/pi/install.sh` creates `/var/lib/castor/models` for overrides.
+- **Pi**: the image's copy flies by default. The dashboard's Set up creates `/var/lib/castor/models` for overrides.
 
 A bare `/var/lib/castor/models/policy.onnx` with no manifest still loads, with the runner's built-in defaults.
 
