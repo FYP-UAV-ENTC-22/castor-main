@@ -116,7 +116,7 @@ services:
     image: ${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}/castor-system:${CASTOR_TAG:-main}
     volumes:
       - ${CASTOR_ROBOT_CONFIG:-/etc/castor/robot.yaml}:/etc/castor/robot.yaml:ro
-      - ${CASTOR_RUN_DIR:-/run/castor}:/run/castor   # the update gate castor-update.sh reads
+      - ${CASTOR_RUN_DIR:-/run/castor}:/run/castor   # the update gate castor-update reads
       - ${CASTOR_LOG_DIR:-/var/log/castor}:/var/log/castor   # MCAP recordings (record:=true)
 
 volumes:
