@@ -8,7 +8,7 @@ COLCON_TARGETS := build build-pkg test clean list-pkgs source
 DEV_COMPOSE := docker compose -f docker/docker-compose.dev.yml
 PROD_COMPOSE := docker compose -f docker/docker-compose.prod.yml
 # `make stack-up` runs your local builds against the laptop robot.yaml.
-STACK_ENV := CASTOR_TAG=$${CASTOR_TAG:-local} CASTOR_ROBOT_CONFIG=$${CASTOR_ROBOT_CONFIG:-$(CURDIR)/deploy/robot.laptop.yaml}
+STACK_ENV := CASTOR_TAG=$${CASTOR_TAG:-local} CASTOR_ROBOT_CONFIG=$${CASTOR_ROBOT_CONFIG:-$(CURDIR)/docker/robot.laptop.yaml}
 
 .DEFAULT_GOAL := help
 
@@ -29,7 +29,7 @@ help:
 	@echo "  make images-test              colcon tests for all four, then the images"
 	@echo "  make stack-up | stack-down | stack-logs | stack-ps"
 	@echo "                                the production compose stack on this machine, with"
-	@echo "                                local images and deploy/robot.laptop.yaml"
+	@echo "                                local images and docker/robot.laptop.yaml"
 	@echo "  make vehicle-px4-msgs         copy PX4's msg/srv into components/vehicle/px4_msgs"
 	@echo "  make vehicle-qgc              open QGroundControl from the running vehicle container"
 	@echo "  make sim-image                build $(SIM_IMAGE) (Isaac Sim, Isaac Lab, Pegasus, PX4, ROS 2, training)"
@@ -151,7 +151,7 @@ sim-own:
 # ------------------------------------------------------------- end-to-end tests
 .PHONY: test-zenoh test-zenoh-remote
 test-zenoh:
-	deploy/tests/zenoh_bridge_test.sh --local
+	docker/tests/zenoh_bridge_test.sh --local
 test-zenoh-remote:
 	@[ -n "$(HOST)" ] || { echo "usage: make test-zenoh-remote HOST=user@pi [MULTICAST=1]"; exit 2; }
-	deploy/tests/zenoh_bridge_test.sh --remote $(HOST) $(if $(MULTICAST),--multicast)
+	docker/tests/zenoh_bridge_test.sh --remote $(HOST) $(if $(MULTICAST),--multicast)
