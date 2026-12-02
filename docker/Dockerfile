@@ -162,7 +162,6 @@ RUN . /opt/ros/jazzy/setup.sh \
 # ===================================================================== component-runtime
 FROM runtime-base AS component-runtime
 ARG COMPONENT
-ARG CASTOR_REVISION=unknown
 COPY .devcontainer/${COMPONENT}/deps/apt-runtime-dependencies.txt /tmp/apt-runtime.txt
 COPY --from=component-build /opt/castor/${COMPONENT}/runtime-apt.txt /tmp/ros-runtime.txt
 RUN pkgs=$(cat /tmp/apt-runtime.txt /tmp/ros-runtime.txt | grep -vE '^[[:space:]]*(#|$)' | sort -u | tr '\n' ' ') \
@@ -177,10 +176,17 @@ RUN ln -sf /opt/castor/common/lib/castor_common/castor-config /usr/local/bin/cas
     && ln -sf /opt/castor/${COMPONENT}/entrypoint.sh /opt/castor/entrypoint.sh \
     && if [ -d /opt/castor/${COMPONENT}/bin ]; then ln -sf /opt/castor/${COMPONENT}/bin/* /usr/local/bin/; fi \
     && echo 'CASTOR_ENV_LENIENT=1 source /opt/castor/castor_env.sh' >> /etc/bash.bashrc
+# Declared here, after the last RUN: a build argument is part of every later RUN's cache key, and
+# a new revision must not redo (and make every Pi download again) the layers above.
+ARG CASTOR_REVISION=unknown
+ARG CASTOR_VERSION=unknown
+ARG CASTOR_INTERFACES=unknown
 ENV CASTOR_COMPONENT=${COMPONENT} \
     CASTOR_IMAGE_REVISION=${CASTOR_REVISION}
 LABEL org.opencontainers.image.source="https://github.com/FYP-UAV-ENTC-22/castor-main" \
       org.opencontainers.image.revision="${CASTOR_REVISION}" \
+      org.opencontainers.image.version="${CASTOR_VERSION}" \
+      org.castor.interfaces="${CASTOR_INTERFACES}" \
       org.opencontainers.image.title="castor-${COMPONENT}" \
       org.opencontainers.image.licenses="BSD-3-Clause"
 ENTRYPOINT ["/opt/castor/entrypoint.sh"]
