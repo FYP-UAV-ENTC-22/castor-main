@@ -87,6 +87,7 @@ zenoh: {role: $role, connect: ["tcp/127.0.0.1:7447"], listen_address: 127.0.0.1,
 EOF
     cat > "$dir/stack.env" <<EOF
 COMPOSE_PROJECT_NAME=castor-stack-sim-$ns
+COMPOSE_PROFILES=$([ "$role" = payload ] || echo drone)
 CASTOR_TAG=$TAG
 CASTOR_ROBOT_CONFIG=$dir/robot.yaml
 CASTOR_RUN_DIR=$dir/run
