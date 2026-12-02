@@ -8,7 +8,7 @@ COLCON_TARGETS := build build-pkg test clean list-pkgs source
 DEV_COMPOSE := docker compose -f docker/docker-compose.dev.yml
 PROD_COMPOSE := docker compose -f docker/docker-compose.prod.yml
 # `make stack-up` runs your local builds against the laptop robot.yaml.
-STACK_ENV := CASTOR_TAG=$${CASTOR_TAG:-local} CASTOR_ROBOT_CONFIG=$${CASTOR_ROBOT_CONFIG:-$(CURDIR)/docker/robot.laptop.yaml}
+STACK_ENV := COMPOSE_PROFILES=$${COMPOSE_PROFILES-drone} CASTOR_TAG=$${CASTOR_TAG:-local} CASTOR_ROBOT_CONFIG=$${CASTOR_ROBOT_CONFIG:-$(CURDIR)/docker/robot.laptop.yaml}
 
 .DEFAULT_GOAL := help
 
@@ -27,6 +27,7 @@ help:
 	@echo "  make <component>-image        build the runtime image (castor-<component>:local)"
 	@echo "  make images                   all four runtime images"
 	@echo "  make images-test              colcon tests for all four, then the images"
+	@echo "  make versions                 which components this branch changes, and which VERSION files to raise"
 	@echo "  make stack-up | stack-down | stack-logs | stack-ps"
 	@echo "                                the production compose stack on this machine, with"
 	@echo "                                local images and docker/robot.laptop.yaml"
@@ -64,7 +65,9 @@ $(1)-image:
 endef
 $(foreach c,$(COMPONENTS),$(eval $(call dev_rules,$(c))))
 
-.PHONY: images images-test
+.PHONY: images images-test versions
+versions:
+	@docker/changed_components.sh --check
 images:
 	docker/build_runtime.sh
 images-test:

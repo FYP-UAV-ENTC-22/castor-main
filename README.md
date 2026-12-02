@@ -120,7 +120,12 @@ from one mounted file, `/etc/castor/robot.yaml`; see
 make help                 # every target
 make images-test          # build and test the four images locally
 make stack-up             # run them here, against docker/robot.laptop.yaml
+make versions             # which components your branch changes, and which VERSION files to raise
 ```
+
+Every component has its own version in `components/<component>/VERSION`. Raise it
+in the PR that changes the component (1.0.1 bug fix, 1.1.0 feature, 2.0.0 major);
+CI builds only the components that changed.
 
 - [docker/README.md](docker/README.md): images, dev containers, adding dependencies.
 - [components/common/config/README.md](components/common/config/README.md): robot.yaml, Pi models, the bridge roles, FC settings.

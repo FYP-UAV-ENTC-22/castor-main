@@ -1,18 +1,23 @@
 # Build, test and publish the CASTOR runtime images to GHCR.
 #
-#   pull request   build + colcon test every changed component, for amd64 and arm64; push nothing
-#   push to main   the same, then push ghcr.io/fyp-uav-entc-22/castor-<component>:main and :sha-<rev>;
-#                  components this push didn't touch get :sha-<rev> on their current
-#                  :main, so one sha tag always names a complete fleet build
-#   tag v*         the same for every component, plus :<tag>
+# Every component has its own version, components/<component>/VERSION, three numbers raised by
+# hand with every change: 1.0.1 bug fix, 1.1.0 feature, 2.0.0 major. Only a component whose image
+# changes is built (docker/changed_components.sh decides; run it before opening a PR).
 #
-# Nothing on GHCR is untagged: each platform is pushed as :sha-<rev>-<arch>, the
-# multi-arch :main / :sha-<rev> index is made from those, builds carry no
-# attestations, and the build cache lives in the GitHub Actions cache.
+#   pull request   build + colcon test the changed components, for amd64 and arm64; push nothing.
+#                  The versions job fails if a changed component's VERSION was not raised
+#   push to main   build, test and push every component whose VERSION is not on GHCR yet, as
+#                  ghcr.io/fyp-uav-entc-22/castor-<component>:<version>, :main and :sha-<rev>.
+#                  The others get :sha-<rev> on the version they are at, so one sha tag always
+#                  names a complete set: that is a release in the dashboard
+#
+# A published version is never overwritten. Nothing on GHCR is untagged: each platform is pushed
+# as :sha-<rev>-<arch>, the multi-arch index is made from those, builds carry no attestations,
+# and the build cache lives in the GitHub Actions cache.
 #
 # arm64 builds run natively on GitHub's free arm64 runners (public repos), so
 # there is no QEMU emulation. Pis never update on their own; they pick a new
-# build up only when someone runs castor-update on them.
+# build up only when someone deploys it from the dashboard.
 #
 # The simulation image is not built here: it is based on NVIDIA's Isaac Sim
 # image, which may not be republished publicly, and it is far too big for a
@@ -23,7 +28,6 @@ name: images
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths:
       - "components/common/**"
       - "components/vehicle/**"
@@ -49,12 +53,7 @@ on:
       - ".dockerignore"
       - ".gitmodules"
       - ".github/workflows/images.yml"
-  workflow_dispatch:
-    inputs:
-      components:
-        description: "Components to build, space-separated (empty = all)"
-        required: false
-        default: ""
+  workflow_dispatch:      # publish what main's VERSION files name and GHCR does not have
 
 concurrency:
   group: images-${{ github.ref }}
@@ -72,6 +71,18 @@ env:
   ZENOH_ARM64: sha256:628d05f5c1f0b3f6555d34bb243090c8bc62ceb5894e3c7e69d583a5e56d5bac
 
 jobs:
+  versions:
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Every changed component has a higher VERSION
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('{0}^1', github.sha) || github.event.before }}   # what it merges into
+        run: docker/changed_components.sh --check "$BASE" "$GITHUB_SHA"
+
   plan:
     runs-on: ubuntu-24.04
     outputs:
@@ -84,46 +95,34 @@ jobs:
       - id: pick
         env:
           EVENT: ${{ github.event_name }}
-          REF_TYPE: ${{ github.ref_type }}
-          INPUT: ${{ github.event.inputs.components }}
-          BEFORE: ${{ github.event.before }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event_name == 'pull_request' && format('{0}^1', github.sha) || github.event.before }}   # what it merges into
         run: |
-          all="vehicle localization planning system"
-          if [ "$EVENT" = workflow_dispatch ]; then
-            picked="${INPUT:-$all}"
-          elif [ "$REF_TYPE" = tag ]; then
-            picked="$all"
+          source docker/buildx_common.sh
+          # 0 if <component>:<tag> is on GHCR, 1 if not; any other answer stops the job
+          published() {
+            local repo="fyp-uav-entc-22/castor-$1" token code
+            token=$(curl -fsS --retry 3 "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
+            code=$(curl -s --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+              -H "Accept: application/vnd.oci.image.index.v1+json" "https://ghcr.io/v2/$repo/manifests/$2")
+            case "$code" in 200) return 0 ;; 404) return 1 ;; *) echo "GHCR answered $code for $repo:$2" >&2; exit 1 ;; esac
+          }
+          picked="" rest=""
+          if [ "$EVENT" = pull_request ]; then
+            picked=$(docker/changed_components.sh --tests "$BASE" "$GITHUB_SHA")
           else
-            base="${PR_BASE:-$BEFORE}"
-            if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-              picked="$all"          # first push of a branch, or history not available
-            else
-              changed=$(git diff --name-only "$base" "$GITHUB_SHA")
-              # Files under docker/ that never go into an onboard image (compose files, docs, the
-              # host-side ROS setup, the simulation image) rebuild nothing: a rebuild only gives every
-              # image a new revision label, and every Pi a pointless update. Keep in step with
-              # castor_revision in docker/buildx_common.sh.
-              changed=$(echo "$changed" | grep -vE '^docker/(docker-compose[^/]*\.yml|[^/]*\.md|host_ros_env\.sh|fastdds_host\.xml|build_simulation\.sh|simulation/)' || true)
-              if echo "$changed" | grep -qE '^(components/common/|docker/|\.devcontainer/common/|\.dockerignore|\.gitmodules|\.github/workflows/images\.yml)'; then
-                picked="$all"
-              else
-                picked=""
-                for c in $all; do
-                  echo "$changed" | grep -qE "^(components/$c/|\.devcontainer/$c/)" && picked="$picked $c"
-                  [ "$c" = planning ] && echo "$changed" | grep -q '^models/' && [[ " $picked " != *" planning "* ]] \
-                    && picked="$picked planning"
-                done
-              fi
+            for c in "${CASTOR_COMPONENTS[@]}"; do
+              v=$(castor_version "$c")
+              if published "$c" "$v"; then rest="$rest $c"; else picked="$picked $c"; fi
+            done
+            # Nothing new to publish and the same compose file: no new release either.
+            if [ -z "$picked" ] && [ "$EVENT" = push ] && git diff --quiet "$BASE" "$GITHUB_SHA" -- docker/docker-compose.prod.yml; then
+              rest=""
             fi
           fi
-          json=$(printf '%s\n' $picked | jq -R . | jq -cs 'map(select(length > 0))')
-          rest=""
-          for c in $all; do [[ " $picked " == *" $c "* ]] || rest="$rest $c"; done
-          rest_json=$(printf '%s\n' $rest | jq -R . | jq -cs 'map(select(length > 0))')
-          echo "components=$json" >> "$GITHUB_OUTPUT"
-          echo "unchanged=$rest_json" >> "$GITHUB_OUTPUT"
-          echo "building: $json   retagging: $rest_json"
+          json() { printf '%s\n' $1 | jq -R . | jq -cs 'map(select(length > 0))'; }
+          echo "components=$(json "$picked")" >> "$GITHUB_OUTPUT"
+          echo "unchanged=$(json "$rest")" >> "$GITHUB_OUTPUT"
+          echo "building: $(json "$picked")   keeping: $(json "$rest")"
 
   build:
     needs: plan
@@ -170,6 +169,7 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -179,19 +179,17 @@ jobs:
       - name: Tag the multi-arch image
         env:
           IMAGE: ${{ env.CASTOR_REGISTRY }}/castor-${{ matrix.component }}
-          REF_TYPE: ${{ github.ref_type }}
-          REF_NAME: ${{ github.ref_name }}
+          COMPONENT: ${{ matrix.component }}
         run: |
-          sha="sha-${GITHUB_SHA::12}"
-          tags=(-t "$IMAGE:$sha")
-          if [ "$REF_TYPE" = tag ]; then tags+=(-t "$IMAGE:$REF_NAME"); else tags+=(-t "$IMAGE:main"); fi
-          docker buildx imagetools create "${tags[@]}" "$IMAGE:$sha-amd64" "$IMAGE:$sha-arm64"
-          docker buildx imagetools inspect "$IMAGE:$sha"
+          source docker/buildx_common.sh
+          sha="sha-${GITHUB_SHA::12}" version=$(castor_version "$COMPONENT")
+          docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:$sha" -t "$IMAGE:main" "$IMAGE:$sha-amd64" "$IMAGE:$sha-arm64"
+          docker buildx imagetools inspect "$IMAGE:$version"
 
   retag:
-    # Components this push didn't rebuild: point sha-<rev> at their current main.
+    # Components this push did not build: sha-<rev> names the version they are at.
     needs: [plan, build]
-    if: github.event_name == 'push' && github.ref_type == 'branch' && needs.plan.outputs.unchanged != '[]' && !failure() && !cancelled()
+    if: github.event_name != 'pull_request' && needs.plan.outputs.unchanged != '[]' && !failure() && !cancelled()
     strategy:
       matrix:
         component: ${{ fromJSON(needs.plan.outputs.unchanged) }}
@@ -200,21 +198,20 @@ jobs:
       contents: read
       packages: write
     steps:
+      - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Add sha-<rev> to main
+      - name: Add sha-<rev> to the version
         env:
           IMAGE: ${{ env.CASTOR_REGISTRY }}/castor-${{ matrix.component }}
+          COMPONENT: ${{ matrix.component }}
         run: |
-          if docker buildx imagetools inspect "$IMAGE:main" >/dev/null 2>&1; then
-            docker buildx imagetools create --prefer-index=false -t "$IMAGE:sha-${GITHUB_SHA::12}" "$IMAGE:main"
-          else
-            echo "::warning::$IMAGE:main does not exist yet; nothing to retag"
-          fi
+          source docker/buildx_common.sh
+          docker buildx imagetools create --prefer-index=false -t "$IMAGE:sha-${GITHUB_SHA::12}" "$IMAGE:$(castor_version "$COMPONENT")"
 
   mirror:
     # The zenoh bridge, copied from Docker Hub by digest and tagged on GHCR.
