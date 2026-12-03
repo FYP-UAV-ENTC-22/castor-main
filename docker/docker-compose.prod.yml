@@ -75,9 +75,6 @@ services:
   vehicle:
     <<: *ros-service
     image: ${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}/castor-vehicle:${CASTOR_TAG:-main}
-    environment:
-      <<: *ros-env
-      DISPLAY: ${DISPLAY:-}
     volumes:
       - ${CASTOR_ROBOT_CONFIG:-/etc/castor/robot.yaml}:/etc/castor/robot.yaml:ro
       - ${CASTOR_RUN_DIR:-/run/castor}:/run/castor
@@ -85,17 +82,12 @@ services:
       # Whole /dev plus cgroup rules instead of `devices:`, so the container
       # starts with the FC or UWB board unplugged and sees them when they appear.
       - /dev:/dev
-      # udev db: Qt SerialPort reads VID/PID from it; without it QGC can't autoconnect.
-      - /run/udev:/run/udev:ro
-      - /tmp/.X11-unix:/tmp/.X11-unix     # QGroundControl (castor-qgc) on the host's display
-      - qgc-home:/home/qgc
     device_cgroup_rules:
       - "c 204:* rmw"   # ttyAMA*  Pi PL011 UARTs (FC on GPIO 14/15)
       - "c 4:64 rmw"    # ttyS0    Pi mini UART
       - "c 166:* rmw"   # ttyACM*  USB CDC: Nucleo / UWB board, FC over USB
       - "c 188:* rmw"   # ttyUSB*  USB serial adapters
       - "c 189:* rmw"   # USB devices: ST-Link for flashing the UWB boards
-      - "c 226:* rmw"   # /dev/dri for QGC's OpenGL
 
   localization:
     <<: *ros-service
@@ -126,6 +118,3 @@ services:
       - ${CASTOR_ROBOT_CONFIG:-/etc/castor/robot.yaml}:/etc/castor/robot.yaml:ro
       - ${CASTOR_RUN_DIR:-/run/castor}:/run/castor   # the update gate castor-update reads
       - ${CASTOR_LOG_DIR:-/var/log/castor}:/var/log/castor   # MCAP recordings (record:=true)
-
-volumes:
-  qgc-home:
