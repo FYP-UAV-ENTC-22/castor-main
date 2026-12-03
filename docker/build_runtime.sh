@@ -11,7 +11,8 @@
 #   --push                push the tags to $CASTOR_REGISTRY instead of loading locally
 #   --push-arch TAG       CI: push one platform as <image>:TAG-<arch> (a tagged
 #                         per-arch image that the publish job joins into one index)
-#   --cache               CI: read/write the GitHub Actions build cache
+#   --cache               CI: read/write the GitHub Actions build cache, and reuse the layers
+#                         of the published :main image
 #   --test                run the component's colcon tests (component-test) first
 #
 # Every build goes through the docker-container builder ($CASTOR_BUILDER), so
@@ -73,7 +74,11 @@ for c in "${components[@]}"; do
             --build-arg "CASTOR_VERSION=$version" --build-arg "CASTOR_INTERFACES=$interfaces")
 
     if [ "$cache" -eq 1 ]; then
-        common+=(--cache-from "type=gha,scope=$c-$arch" --cache-to "type=gha,scope=$c-$arch,mode=max")
+        # GitHub evicts the Actions cache above 10 GB. A step that is then run again gives the same
+        # files a new digest, and every Pi copies them again. So the published image is a cache too
+        # (type=inline below writes it into the image): the Pis have its layers already.
+        common+=(--cache-from "type=gha,scope=$c-$arch" --cache-to "type=gha,scope=$c-$arch,mode=max"
+                 --cache-from "type=registry,ref=$image:main")
     fi
 
     if [ "$test" -eq 1 ]; then
@@ -83,7 +88,7 @@ for c in "${components[@]}"; do
 
     say "Building $c-final $version ($platform, revision $revision)"
     if [ -n "$arch_tag" ]; then
-        docker buildx build "${common[@]}" --target "$c-final" -t "$image:$arch_tag-$arch" --push "$CASTOR_ROOT"
+        docker buildx build "${common[@]}" --cache-to type=inline --target "$c-final" -t "$image:$arch_tag-$arch" --push "$CASTOR_ROOT"
     elif [ "$push" -eq 1 ]; then
         tag_args=()
         for t in "${tags[@]}"; do tag_args+=(-t "$image:$t"); done
