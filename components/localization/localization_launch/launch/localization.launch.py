@@ -8,6 +8,9 @@ east-north-up about the datum, one geodetic point the whole team is given.
 
 Without a datum nothing is published and planning does not fly on the vehicle's own estimate. stack_sim passes the
 simulated world's origin (docker/docker-compose.stack_sim.yml). The payload's estimate is not here yet.
+
+On a drone, payload_link reports once a second how the payload's pose reaches it (<ns>/localization/payload_link);
+the payload's ESP32 sends that to the ground over LoRa.
 """
 
 from launch import LaunchDescription
@@ -35,7 +38,15 @@ def world_frame(context):
         output="screen",
         respawn=True,
         respawn_delay=RESPAWN_DELAY_S,
-    )]
+    )] + ([Node(
+        package="castor_localization",
+        executable="payload_link",
+        name="payload_link",
+        parameters=[{"robot_namespace": cfg.namespace, "robot_id": cfg.robot_id}],
+        output="screen",
+        respawn=True,
+        respawn_delay=RESPAWN_DELAY_S,
+    )] if cfg.zenoh.role == "drone" else [])
 
 
 def generate_launch_description():
