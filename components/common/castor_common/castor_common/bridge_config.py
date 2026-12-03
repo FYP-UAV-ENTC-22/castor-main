@@ -21,16 +21,27 @@ from .robot_config import RobotConfig
 ODOM_MAX_HZ = 20
 
 
-# What a drone shares about itself: liveness, vehicle state, supervisor state, mission state, policy status.
+# What a drone shares about itself: liveness, vehicle state, supervisor state, mission state, policy status,
+# and how the payload's pose reaches it (read by the payload's ESP32, which sends it to the ground over LoRa).
 _DRONE_TOPICS = [
     "[a-z_]+/heartbeat",
     "vehicle/(odom|state)",
     "system/state",
     "system/mission",
     "planning/status",
+    "localization/payload_link",
 ]
 _ANY_DRONE = "[a-z][a-z0-9_]*"   # any robot namespace (robot_config enforces this shape)
 _PAYLOAD_TOPICS = "/payload[a-z0-9_]*/vehicle/(odom|state)"   # what drones take from the payload's FC
+
+# The payload's ESP32-S3 publishes its FC odometry with zenoh-pico straight to every drone's
+# bridge, one UDP session per drone: UDP so a lost pose is skipped, never resent behind newer
+# ones. A router passes what a client puts on to every other router with a matching
+# subscriber, so without the rule below each drone also got the pose from the two others
+# (3 copies, Pi-to-Pi traffic). The rule stops a drone's bridge sending payload keys out
+# over Wi-Fi; delivery into its own ROS is unaffected (measured 2026-12-03, 3 drones).
+_PAYLOAD_KEYS = ["payload/**", "payload$*/**"]
+_WIFI_INTERFACE = "wlan0"
 
 
 def allowed_publishers(cfg: RobotConfig) -> list[str]:
@@ -64,10 +75,13 @@ def render(cfg: RobotConfig, domain_id: int | None = None) -> dict:
         # (default autoconnect.router is []); without this, two drones on one
         # Wi-Fi find each other and still don't talk.
         multicast["autoconnect"] = {"router": ["router"]}
-    return {
+    listen = [f"tcp/{cfg.zenoh.listen_address}:{cfg.zenoh.listen_port}"]
+    if cfg.zenoh.role == "drone":
+        listen.append(f"udp/{cfg.zenoh.listen_address}:{cfg.zenoh.listen_port}")
+    doc = {
         "mode": "router",
         "connect": {"endpoints": list(cfg.zenoh.connect)},
-        "listen": {"endpoints": [f"tcp/{cfg.zenoh.listen_address}:{cfg.zenoh.listen_port}"]},
+        "listen": {"endpoints": listen},
         "scouting": {"multicast": multicast},
         "plugins": {
             "ros2dds": {
@@ -89,6 +103,21 @@ def render(cfg: RobotConfig, domain_id: int | None = None) -> dict:
                 "pub_max_frequencies": [f"/{ns}/vehicle/odom={ODOM_MAX_HZ}"],
             }
         },
+    }
+    if cfg.zenoh.role == "drone":
+        doc["access_control"] = payload_no_forward()
+    return doc
+
+
+def payload_no_forward() -> dict:
+    """zenoh ACL: a drone never passes the payload's pose on to other hosts."""
+    return {
+        "enabled": True,
+        "default_permission": "allow",
+        "rules": [{"id": "payload_no_forward", "messages": ["put"], "flows": ["egress"],
+                   "permission": "deny", "key_exprs": list(_PAYLOAD_KEYS)}],
+        "subjects": [{"id": "wifi", "interfaces": [_WIFI_INTERFACE]}],
+        "policies": [{"rules": ["payload_no_forward"], "subjects": ["wifi"]}],
     }
 
 

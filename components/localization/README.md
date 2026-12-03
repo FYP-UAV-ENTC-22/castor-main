@@ -4,7 +4,7 @@ State estimation for each drone and the payload, in the one world frame the team
 
 | Path | What it is |
 |---|---|
-| [`castor_localization/`](castor_localization/) | `world_frame`: places the vehicle's own odometry in the world frame. |
+| [`castor_localization/`](castor_localization/) | `world_frame`: places the vehicle's own odometry in the world frame. `payload_link` (drones only): how the payload's pose reaches this drone. |
 | [`localization_launch/`](localization_launch/) | The component's launch file. |
 
 ## The world frame
@@ -26,6 +26,14 @@ Without a datum, or before PX4 has a global position, nothing is published and p
 
 All receivers must use the same base station, so their errors relative to each other stay at the centimetre level.
 In stack_sim the datum is the simulated world's origin (`components/simulation/assets/config/px4_sitl.yaml`).
+
+## The payload's pose link
+
+The payload's ESP32 sends its flight controller's pose to every drone directly (`/payload/vehicle/odom`, UDP,
+newest first). On each drone `payload_link` publishes `<ns>/localization/payload_link`
+(`castor_interfaces/PayloadLink`) once a second: poses per second, time since the last one, the longest gap and
+the newest pose's delay (valid when the drone's clock follows the ESP's time server). The ESP reads it from every
+drone and sends it to the ground over LoRa for the app's control panel.
 
 ## Not here yet
 

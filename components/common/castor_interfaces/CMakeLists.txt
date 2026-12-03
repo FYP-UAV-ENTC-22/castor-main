@@ -17,6 +17,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/VehicleCommand.msg"
   "msg/MissionState.msg"
   "msg/PlanningCommand.msg"
+  "msg/PayloadLink.msg"
   DEPENDENCIES builtin_interfaces std_msgs geometry_msgs
 )
 
