@@ -1,7 +1,8 @@
 // How the payload's pose reaches this drone.
 //
 //   /payload/vehicle/odom             nav_msgs/Odometry from the payload's ESP32 (zenoh-pico, UDP)
-//   -> <ns>/localization/payload_link castor_interfaces/PayloadLink, once a second
+//   -> <ns>/localization/payload_link castor_interfaces/PayloadLink, once a second: rate, gaps, and the
+//      delay (median, p99, max) of this second's poses
 //
 // The ESP32 reads this topic from every drone and sends it to the ground over LoRa, so the
 // app shows each drone's link. Best effort, keep last 1: like any consumer of the payload's
@@ -10,6 +11,7 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "castor_interfaces/msg/payload_link.hpp"
 #include "nav_msgs/msg/odometry.hpp"
@@ -34,6 +36,7 @@ private:
     if (last_rx_.nanoseconds() > 0) max_gap_ms_ = std::max(max_gap_ms_, (now - last_rx_).seconds() * 1e3);
     last_rx_ = now;
     stamp_age_ms_ = (now - rclcpp::Time(m.header.stamp, now.get_clock_type())).seconds() * 1e3;
+    delays_.push_back(stamp_age_ms_);
     ++window_;
     ++received_;
   }
@@ -48,7 +51,16 @@ private:
     s.max_gap_ms = window_ >= 2 ? static_cast<float>(max_gap_ms_) : -1.f;
     s.stamp_age_ms = last_rx_.nanoseconds() > 0 ? static_cast<float>(stamp_age_ms_) : -1.f;
     s.received = received_;
+    s.delay_p50_ms = s.delay_p99_ms = s.delay_max_ms = -1.f;
+    if (!delays_.empty()) {
+      std::sort(delays_.begin(), delays_.end());
+      const auto at = [this](double q) { return static_cast<float>(delays_[static_cast<size_t>(q * (delays_.size() - 1) + 0.5)]); };
+      s.delay_p50_ms = at(0.50);
+      s.delay_p99_ms = at(0.99);
+      s.delay_max_ms = static_cast<float>(delays_.back());
+    }
     pub_->publish(s);
+    delays_.clear();
     window_ = 0;
     max_gap_ms_ = 0;
   }
@@ -56,6 +68,7 @@ private:
   uint32_t robot_id_{0};
   rclcpp::Time last_rx_{0, 0, RCL_ROS_TIME};
   double max_gap_ms_{0}, stamp_age_ms_{-1};
+  std::vector<double> delays_;   // this second's pose delays [ms]
   uint32_t window_{0};
   uint64_t received_{0};
   rclcpp::Publisher<castor_interfaces::msg::PayloadLink>::SharedPtr pub_;

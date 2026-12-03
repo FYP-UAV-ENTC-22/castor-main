@@ -11,3 +11,9 @@ float32 max_gap_ms       # longest time between two poses over the last second, 
 float32 stamp_age_ms     # newest pose: arrival minus its header.stamp. Its delay, but only when this
                          # host's clock follows the payload ESP's (SNTP); -1 if none yet
 uint64 received          # poses received since start
+# Delay of the poses received over the last second (arrival minus header.stamp), -1 if none.
+# Valid when this host's clock follows the payload ESP's (SNTP). Added after the fields above
+# so a reader of the older message still finds those at the same offsets.
+float32 delay_p50_ms
+float32 delay_p99_ms
+float32 delay_max_ms
