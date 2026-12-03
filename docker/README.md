@@ -175,8 +175,9 @@ that image is dangling; `castor-update` on a Pi does the same for what it
 replaced. The zenoh bridge comes from our mirror,
 `ghcr.io/fyp-uav-entc-22/zenoh-bridge-ros2dds:1.10.1` (the upstream image,
 unchanged, under a tag). CI pushes per-arch `sha-<rev>-<arch>` tags and the
-multi-arch `<version>` / `main` / `sha-<rev>`, with no attestations; its build cache lives in
-the GitHub Actions cache, not on GHCR.
+multi-arch `<version>` / `main` / `sha-<rev>`, with no attestations. Its build cache lives in
+the GitHub Actions cache; CI also reuses the layers of the published `:main` image, so a
+layer whose inputs did not change keeps its digest and no Pi copies it again.
 
 Containers share the host's PID namespace (`pid: host`), so `pkill -f` on the
 host matches processes in every container. Stop things by exact PID.
