@@ -101,7 +101,13 @@ def test_bridge_config(tmp_path):
     assert doc["mode"] == "router"
     assert doc["connect"]["endpoints"] == ["tcp/10.0.0.5:7447"]
     assert ros["domain"] == 20            # robot.yaml's ros.domain_id, default 20
-    assert doc["listen"]["endpoints"] == ["tcp/0.0.0.0:7447"]
+    # UDP too: the payload ESP32 sends its pose over UDP (nothing resent behind newer poses)
+    assert doc["listen"]["endpoints"] == ["tcp/0.0.0.0:7447", "udp/0.0.0.0:7447"]
+    # a drone does not pass the payload's pose on to the other drones
+    acl = doc["access_control"]
+    assert acl["enabled"] and acl["default_permission"] == "allow"
+    assert acl["rules"][0]["permission"] == "deny" and acl["rules"][0]["flows"] == ["egress"]
+    assert "payload/**" in acl["rules"][0]["key_exprs"]
     # LOCALHOST mode breaks discovery of late-starting Fast DDS nodes (see bridge_config.py)
     assert ros["ros_automatic_discovery_range"] == "SUBNET"
     assert all(p.startswith("/drone2/") for p in ros["allow"]["publishers"])
@@ -120,7 +126,7 @@ def test_sil_keys():
                    " multicast_scouting: false, connect: ['tcp/127.0.0.1:7447']}")
     doc = bridge_config.render(cfg)
     assert doc["plugins"]["ros2dds"]["domain"] == 22
-    assert doc["listen"]["endpoints"] == ["tcp/127.0.0.1:7449"]
+    assert doc["listen"]["endpoints"] == ["tcp/127.0.0.1:7449", "udp/127.0.0.1:7449"]
     assert "autoconnect" not in doc["scouting"]["multicast"]
     assert cfg.env()["ROS_DOMAIN_ID"] == "22"
 
@@ -129,6 +135,8 @@ def test_payload_role_and_bad_values():
     cfg = cfg_from("robot: {id: 4, namespace: payload, hardware: sim}\nteam: {size: 1, index: 0}\n"
                    "zenoh: {role: payload}")
     assert bridge_config.allowed_subscribers(cfg) == ["/team/.*"]
+    doc = bridge_config.render(cfg)
+    assert doc["listen"]["endpoints"] == ["tcp/0.0.0.0:7447"] and "access_control" not in doc
     with pytest.raises(ConfigError, match="must start with 'payload'"):
         cfg_from("robot: {id: 4, namespace: box, hardware: sim}\nteam: {size: 1, index: 0}\n"
                  "zenoh: {role: payload}")
