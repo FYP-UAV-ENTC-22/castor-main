@@ -32,7 +32,6 @@ help:
 	@echo "                                the production compose stack on this machine, with"
 	@echo "                                local images and docker/robot.laptop.yaml"
 	@echo "  make vehicle-px4-msgs         copy PX4's msg/srv into components/vehicle/px4_msgs"
-	@echo "  make vehicle-qgc              open QGroundControl from the running vehicle container"
 	@echo "  make sim-image                build $(SIM_IMAGE) (Isaac Sim, Isaac Lab, Pegasus, PX4, ROS 2, training)"
 	@echo "  make sim-push | sim-pull      publish it to / fetch it from its private GHCR package (docker login ghcr.io first)"
 	@echo "  make sim-up | sim-shell | sim-down | sim-gui | sim-px4 | sim-train-smoke | sim-pegasus-ros2 | sim-own"
@@ -85,12 +84,9 @@ stack-ps:
 	$(STACK_ENV) $(PROD_COMPOSE) ps
 
 # ------------------------------------------------------------- vehicle extras
-.PHONY: vehicle-px4-msgs vehicle-qgc
+.PHONY: vehicle-px4-msgs
 vehicle-px4-msgs:
 	docker/sync_px4_msgs.sh
-vehicle-qgc:
-	@command -v xhost >/dev/null && xhost +local: >/dev/null || echo "xhost not found; QGC may not be allowed on the display"
-	$(STACK_ENV) $(PROD_COMPOSE) exec vehicle castor-qgc
 
 # ------------------------------------------------------------- simulation (GPU machine only)
 # NVIDIA's asset pack is mounted only when it is readable (an unplugged drive must not stop the container).

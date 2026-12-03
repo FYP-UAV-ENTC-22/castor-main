@@ -4,8 +4,7 @@
 #
 #   Micro XRCE-DDS Agent  the PX4 uXRCE-DDS bridge. v2.4.3 is what PX4 documents
 #                         for ROS 2 Jazzy (the FC's client is not built for DDS v3).
-#   mavlink-router        FC MAVLink port -> UDP, so QGC can share the link.
-#   QGroundControl        extracted AppImage, opened on demand with castor-qgc.
+#   mavlink-router        FC MAVLink port -> UDP, for a ground station on another machine.
 #
 # Everything is fetched first and compiled after, so a dropped connection fails
 # the step in seconds instead of after the compiles.
@@ -13,9 +12,7 @@ set -euo pipefail
 
 XRCE_AGENT_VERSION="${XRCE_AGENT_VERSION:-v2.4.3}"
 MAVLINK_ROUTER_VERSION="${MAVLINK_ROUTER_VERSION:-v4}"
-QGC_VERSION="${QGC_VERSION:-v5.1.4}"
 PREFIX=/opt/castor/third_party
-ARCH="${TARGETARCH:-$(dpkg --print-architecture)}"
 JOBS="$(nproc)"
 
 mkdir -p "$PREFIX" "$PREFIX/env.d"
@@ -31,29 +28,12 @@ retry() {
     done
     return 1
 }
-fetch() { curl -fsSL --retry 10 --retry-all-errors --retry-delay 3 -C - -o "$1" "$2"; }
 clone() { rm -rf "$2"; git clone --quiet --depth 1 --branch "$3" "${@:4}" "$1" "$2"; }
 
-case "$ARCH" in
-    amd64) qarch=x86_64 ;;
-    arm64) qarch=aarch64 ;;
-    *) echo "unsupported architecture $ARCH" >&2; exit 1 ;;
-esac
-
 echo "==> fetching sources"
-retry fetch "$work/qgc.AppImage" \
-    "https://github.com/mavlink/qgroundcontrol/releases/download/${QGC_VERSION}/QGroundControl-${qarch}.AppImage"
 retry clone https://github.com/eProsima/Micro-XRCE-DDS-Agent.git "$work/agent" "$XRCE_AGENT_VERSION"
 retry clone https://github.com/mavlink-router/mavlink-router.git "$work/mavlink-router" "$MAVLINK_ROUTER_VERSION" \
     --recurse-submodules --shallow-submodules
-
-echo "==> QGroundControl $QGC_VERSION ($ARCH)"
-chmod +x "$work/qgc.AppImage"
-(cd "$work" && ./qgc.AppImage --appimage-extract >/dev/null)
-rm -rf "$PREFIX/qgc"
-mv "$work/squashfs-root" "$PREFIX/qgc"
-chmod -R a+rX "$PREFIX/qgc"
-rm -f "$work/qgc.AppImage"
 
 echo "==> mavlink-router $MAVLINK_ROUTER_VERSION"
 meson setup "$work/mavlink-router/build" "$work/mavlink-router" \

@@ -45,7 +45,7 @@ Keep those numbers in step if you change one.
 
 | Image | Contains | Runs |
 |---|---|---|
-| `castor-vehicle` | Micro XRCE-DDS Agent v2.4.3, `px4_msgs` from the PX4 submodule, `castor_vehicle_interface`, mavlink-router, QGroundControl 5.1.4, openocd/st-flash | `vehicle_launch vehicle.launch.py` |
+| `castor-vehicle` | Micro XRCE-DDS Agent v2.4.3, `px4_msgs` from the PX4 submodule, `castor_vehicle_interface`, mavlink-router, openocd/st-flash | `vehicle_launch vehicle.launch.py` |
 | `castor-localization` | `castor_localization`: places PX4's estimate in the team's world frame | `localization_launch localization.launch.py` |
 | `castor-planning` | `castor_policy` + ONNX Runtime 1.30.0 | `planning_launch planning.launch.py` |
 | `castor-system` | `castor_supervisor` (YASMIN 6 + BehaviorTree.CPP 4), rosbag2 + MCAP | `system_launch system.launch.py` |
@@ -74,6 +74,7 @@ docker/
   deps/apt-runtime-dependencies.txt   runtime apt packages rosdep can't express
   deps/pip-requirements.txt
   deps/install-source-deps.sh source/binary installs into /opt/castor/third_party
+  deps/apt-source-dependencies.txt    apt packages that script needs to build
 components/common/            castor_interfaces, castor_common (in every image)
 components/<component>/       entrypoint.sh, Makefile, <component>_launch/, packages, submodules
 ```
@@ -109,7 +110,6 @@ make images-test                # the same, after running every component's colc
 make stack-up                   # docker-compose.prod.yml with :local and robot.laptop.yaml
 docker compose -f docker/docker-compose.prod.yml exec system bash
 ros2 topic echo /drone1/system/state
-make vehicle-qgc                # QGroundControl from the vehicle container, on your display
 make stack-down
 ```
 
@@ -360,7 +360,8 @@ target used to run: S500s publishing Pegasus' ROS topics, no PX4, no rig.
 - **A system library or tool:** `.devcontainer/<component>/deps/apt-dependencies.txt`
   (build) and, if needed at run time, `apt-runtime-dependencies.txt`.
 - **Something built from source:** `.devcontainer/<component>/deps/install-source-deps.sh`,
-  installing under `/opt/castor/third_party`. Put PATH or library settings in
+  installing under `/opt/castor/third_party`; the apt packages it needs to build go in
+  `apt-source-dependencies.txt` next to it. Put PATH or library settings in
   `/opt/castor/third_party/env.d/<name>.sh`.
 - **A topic other drones or the ground station need:** add it to the allow-list
   in `components/common/castor_common/castor_common/bridge_config.py`.
