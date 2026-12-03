@@ -31,11 +31,11 @@ fc:
   px4_namespace: ""      # uxrce_dds_client namespace on the FC; "" means /fmu/...
 
 mavlink:
-  enabled: false         # mavlink-router: a second FC port carrying MAVLink -> UDP for QGC
+  enabled: false         # mavlink-router: a second FC port carrying MAVLink -> UDP for QGC on another machine
   device: ""             # e.g. /dev/ttyACM0 (FC over USB) or a second UART
   baud: 921600
   gcs_endpoints:
-    - 127.0.0.1:14550    # QGC on this host; add the ground station's IP:14550
+    - 127.0.0.1:14550    # replace with the ground station's IP:14550
 
 uwb:
   enabled: false

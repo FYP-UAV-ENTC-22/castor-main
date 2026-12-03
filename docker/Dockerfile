@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.19
 #
 # CASTOR images: one Dockerfile, one COMPONENT build argument.
 #
@@ -16,9 +16,13 @@
 # hosts goes through the zenoh bridge only. ROS_AUTOMATIC_DISCOVERY_RANGE stays at
 # its default on purpose: the XML explains why LOCALHOST breaks the bridge.
 
-ARG RUNTIME_IMAGE=ros:jazzy-ros-core-noble@sha256:8bbec5839a5258d43c8ff8d44c79c87a5c5a929ad419b22d0fa6cd5f196c7818
+# Raise the two ROS digests together, to the same day's images: the packages are built
+# against one and run on the other.
+ARG RUNTIME_IMAGE=ros:jazzy-ros-core-noble@sha256:7b9ccba83ab1c6128fb4c168b6ec4a46f805b509f3169fc1bc3d3b3087be7d77
 ARG SIM_BASE_IMAGE=nvcr.io/nvidia/isaac-sim:5.1.0
-ARG BUILD_IMAGE=ros:jazzy-ros-base-noble@sha256:066420e07f60aa18262f2479981def87ebcfcec42eefb0c0c57c4a46098348ca
+ARG BUILD_IMAGE=ros:jazzy-ros-base-noble@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
+# Picks the prebuilt-<component> stage below; the simulation image leaves it at none.
+ARG COMPONENT=none
 
 # ===================================================================== runtime-base
 FROM ${RUNTIME_IMAGE} AS runtime-base
@@ -31,7 +35,7 @@ ENV ROS_DOMAIN_ID=20 \
     LANG=C.UTF-8 \
     PYTHONUNBUFFERED=1
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade \
          python3-yaml ros-jazzy-rmw-fastrtps-cpp \
     && rm -rf /var/lib/apt/lists/*
 
@@ -66,6 +70,38 @@ RUN apt-get update \
          --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
     && rm -rf /tmp/build
 
+# ===================================================================== prebuilt
+# A component's generated packages that change far more rarely than its code, in their
+# own install space (/opt/castor/prebuilt, empty for most components). For vehicle that is
+# px4_msgs: about 260 messages, minutes of compiling, rebuilt only when PX4's message
+# definitions change (PX4_COMMIT changes with every PX4 pin, so it is left out).
+FROM base AS prebuilt-vehicle
+COPY --exclude=PX4_COMMIT components/vehicle/px4_msgs /opt/castor/src/px4_msgs
+RUN . /opt/ros/jazzy/setup.sh \
+    && colcon build --merge-install \
+         --base-paths /opt/castor/src/px4_msgs \
+         --build-base /tmp/build/px4_msgs --install-base /opt/castor/prebuilt \
+         --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
+    && rm -rf /tmp/build
+
+FROM base AS prebuilt-none
+RUN mkdir -p /opt/castor/prebuilt
+FROM prebuilt-none AS prebuilt-localization
+FROM prebuilt-none AS prebuilt-planning
+FROM prebuilt-none AS prebuilt-system
+
+FROM prebuilt-${COMPONENT} AS prebuilt
+
+# ===================================================================== third-party
+# Source and binary dependencies (XRCE agent and mavlink-router, ONNX Runtime), with only
+# the packages needed to build them: no other dependency list can trigger a recompile.
+FROM base AS third-party
+ARG COMPONENT
+ARG TARGETARCH
+COPY .devcontainer/${COMPONENT}/deps/apt-source-dependencies.txt .devcontainer/${COMPONENT}/deps/install-source-deps.sh \
+     /opt/castor/deps/${COMPONENT}/
+RUN TARGETARCH="${TARGETARCH}" /opt/castor/docker/install_component_deps.sh "${COMPONENT}"
+
 # ===================================================================== manifests
 # Only the package.xml files, so rosdep in component-deps re-runs when a
 # dependency changes, not on every source edit.
@@ -78,18 +114,16 @@ RUN mkdir -p /manifests \
 # ===================================================================== component-deps
 FROM base AS component-deps
 ARG COMPONENT
-ARG TARGETARCH
-RUN test -n "${COMPONENT}" || { echo "build with --build-arg COMPONENT=<vehicle|localization|planning|system>" >&2; exit 1; }
-# Only the build-time inputs of the expensive step (XRCE agent, mavlink-router,
-# QGC, ONNX Runtime); the runtime apt list is read later, by component-runtime.
+RUN test "${COMPONENT}" != none || { echo "build with --build-arg COMPONENT=<vehicle|localization|planning|system>" >&2; exit 1; }
 COPY .devcontainer/${COMPONENT}/deps/apt-dependencies.txt .devcontainer/${COMPONENT}/deps/pip-requirements.txt \
-     .devcontainer/${COMPONENT}/deps/install-source-deps.sh /opt/castor/deps/${COMPONENT}/
-RUN TARGETARCH="${TARGETARCH}" /opt/castor/docker/install_component_deps.sh "${COMPONENT}"
+     /opt/castor/deps/${COMPONENT}/
+RUN /opt/castor/docker/install_component_deps.sh "${COMPONENT}"
 COPY --from=manifests /manifests/${COMPONENT} /opt/castor/manifests/${COMPONENT}
 RUN apt-get update \
     && rosdep install --rosdistro jazzy --from-paths /opt/castor/manifests/${COMPONENT} --ignore-src -y \
          --skip-keys "castor_interfaces castor_common" \
     && rm -rf /var/lib/apt/lists/*
+COPY --from=third-party /opt/castor/third_party /opt/castor/third_party
 COPY --from=common-build /opt/castor/common /opt/castor/common
 RUN ln -sf /opt/castor/common/lib/castor_common/castor-config /usr/local/bin/castor-config
 
@@ -127,17 +161,19 @@ FROM component-dev AS system-dev
 # ===================================================================== component-build
 FROM component-deps AS component-build
 ARG COMPONENT
+COPY --from=prebuilt /opt/castor/prebuilt /opt/castor/prebuilt
 COPY docker/resolve_runtime_deps.sh /opt/castor/docker/
 COPY components/common /opt/castor/src/common
-COPY components/${COMPONENT} /opt/castor/src/${COMPONENT}
+COPY --exclude=px4_msgs components/${COMPONENT} /opt/castor/src/${COMPONENT}
 RUN . /opt/ros/jazzy/setup.sh \
     && . /opt/castor/common/setup.sh \
+    && if [ -f /opt/castor/prebuilt/setup.sh ]; then . /opt/castor/prebuilt/setup.sh; fi \
     && colcon build --merge-install \
          --base-paths /opt/castor/src/${COMPONENT} \
          --build-base /tmp/build/${COMPONENT} --install-base /opt/castor/${COMPONENT} \
          --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
     && rm -rf /tmp/build \
-    && /opt/castor/docker/resolve_runtime_deps.sh /opt/castor/src/${COMPONENT} /opt/castor/src/common \
+    && /opt/castor/docker/resolve_runtime_deps.sh /opt/castor/manifests/${COMPONENT} /opt/castor/src/common \
          > /opt/castor/${COMPONENT}/runtime-apt.txt \
     && install -m 755 /opt/castor/src/${COMPONENT}/entrypoint.sh /opt/castor/${COMPONENT}/entrypoint.sh \
     && if [ -d /opt/castor/src/${COMPONENT}/scripts ]; then \
@@ -147,10 +183,12 @@ RUN . /opt/ros/jazzy/setup.sh \
 # ===================================================================== component-test
 FROM component-deps AS component-test
 ARG COMPONENT
+COPY --from=prebuilt /opt/castor/prebuilt /opt/castor/prebuilt
 COPY docker/fastdds_localhost.xml /opt/castor/fastdds_localhost.xml
 COPY components/common /opt/castor/src/common
-COPY components/${COMPONENT} /opt/castor/src/${COMPONENT}
+COPY --exclude=px4_msgs components/${COMPONENT} /opt/castor/src/${COMPONENT}
 RUN . /opt/ros/jazzy/setup.sh \
+    && if [ -f /opt/castor/prebuilt/setup.sh ]; then . /opt/castor/prebuilt/setup.sh; fi \
     && cd /tmp \
     && colcon build --base-paths /opt/castor/src/common /opt/castor/src/${COMPONENT} \
          --build-base /tmp/tb --install-base /tmp/ti \
@@ -164,12 +202,16 @@ FROM runtime-base AS component-runtime
 ARG COMPONENT
 COPY .devcontainer/${COMPONENT}/deps/apt-runtime-dependencies.txt /tmp/apt-runtime.txt
 COPY --from=component-build /opt/castor/${COMPONENT}/runtime-apt.txt /tmp/ros-runtime.txt
+# --no-upgrade: ROS packages the base already has stay at its version. Upgrading only the
+# ones listed here would mix two ROS releases, and store those packages twice.
 RUN pkgs=$(cat /tmp/apt-runtime.txt /tmp/ros-runtime.txt | grep -vE '^[[:space:]]*(#|$)' | sort -u | tr '\n' ' ') \
     && apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${pkgs} \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends --no-upgrade ${pkgs} \
     && rm -rf /var/lib/apt/lists/* /tmp/*.txt
-COPY --from=component-deps /opt/castor/third_party /opt/castor/third_party
-COPY --from=component-build /opt/castor/common /opt/castor/common
+# Nothing compiles here: headers, static libraries and cmake files stay behind.
+COPY --from=third-party --exclude=**/include --exclude=**/cmake --exclude=**/*.a /opt/castor/third_party /opt/castor/third_party
+COPY --from=prebuilt --exclude=**/include --exclude=**/cmake --exclude=**/rust /opt/castor/prebuilt /opt/castor/prebuilt
+COPY --from=common-build --exclude=**/include --exclude=**/cmake --exclude=**/rust /opt/castor/common /opt/castor/common
 COPY --from=component-build /opt/castor/${COMPONENT} /opt/castor/${COMPONENT}
 COPY docker/fastdds_localhost.xml docker/castor_env.sh /opt/castor/
 RUN ln -sf /opt/castor/common/lib/castor_common/castor-config /usr/local/bin/castor-config \
@@ -195,6 +237,15 @@ ENTRYPOINT ["/opt/castor/entrypoint.sh"]
 # stalls the zenoh bridge's routes and leaves MCAP recordings unfinished.
 STOPSIGNAL SIGINT
 
+# ===================================================================== models
+# The per-slot actors of a shared policy are the same file; store each once and link the rest.
+FROM ${RUNTIME_IMAGE} AS models
+COPY models/ /models/
+RUN cd /models && find . -name '*.onnx' -exec sha256sum {} + | sort -k2 \
+    | awk '{ dir = $2; sub("[^/]*$", "", dir); key = $1 dir; \
+             if (key in first) print "ln -sf", first[key], $2; else first[key] = substr($2, length(dir) + 1) }' \
+    | sh -e
+
 # ===================================================================== finals
 FROM component-runtime AS vehicle-final
 RUN [ "${CASTOR_COMPONENT}" = vehicle ] || { echo "vehicle-final needs --build-arg COMPONENT=vehicle" >&2; exit 1; }
@@ -208,7 +259,7 @@ FROM component-runtime AS planning-final
 RUN [ "${CASTOR_COMPONENT}" = planning ] || { echo "planning-final needs --build-arg COMPONENT=planning" >&2; exit 1; }
 # The policy model packages (models/README.md), last: a new model rebuilds only this layer, and a code change leaves
 # it byte-identical. /var/lib/castor/models, mounted at run time, overrides them.
-COPY models/ /opt/castor/models/
+COPY --from=models /models/ /opt/castor/models/
 CMD ["ros2", "launch", "planning_launch", "planning.launch.py"]
 
 FROM component-runtime AS system-final

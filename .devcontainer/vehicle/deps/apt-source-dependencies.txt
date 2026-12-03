@@ -1,0 +1,7 @@
+# Packages install-source-deps.sh needs to fetch and build (image stage third-party only).
+curl
+ca-certificates
+git
+meson
+ninja-build
+pkg-config
