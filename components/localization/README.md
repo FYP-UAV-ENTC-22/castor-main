@@ -31,8 +31,8 @@ In stack_sim the datum is the simulated world's origin (`components/simulation/a
 
 The payload's ESP32 sends its flight controller's pose to every drone directly (`/payload/vehicle/odom`, UDP,
 newest first). On each drone `payload_link` publishes `<ns>/localization/payload_link`
-(`castor_interfaces/PayloadLink`) once a second: poses per second, time since the last one, the longest gap and
-the newest pose's delay (valid when the drone's clock follows the ESP's time server). The ESP reads it from every
+(`castor_interfaces/PayloadLink`) once a second: poses per second, time since the last one, the longest gap, and
+the delay of that second's poses (median, p99, max) (valid when the drone's clock follows the ESP's time server). The ESP reads it from every
 drone and sends it to the ground over LoRa for the app's control panel.
 
 ## Not here yet
