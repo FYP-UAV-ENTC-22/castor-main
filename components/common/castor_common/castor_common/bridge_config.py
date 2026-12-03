@@ -21,13 +21,15 @@ from .robot_config import RobotConfig
 ODOM_MAX_HZ = 20
 
 
-# What a drone shares about itself: liveness, vehicle state, supervisor state, mission state, policy status.
+# What a drone shares about itself: liveness, vehicle state, supervisor state, mission state, policy status,
+# and how the payload's pose reaches it (read by the payload's ESP32, which sends it to the ground over LoRa).
 _DRONE_TOPICS = [
     "[a-z_]+/heartbeat",
     "vehicle/(odom|state)",
     "system/state",
     "system/mission",
     "planning/status",
+    "localization/payload_link",
 ]
 _ANY_DRONE = "[a-z][a-z0-9_]*"   # any robot namespace (robot_config enforces this shape)
 _PAYLOAD_TOPICS = "/payload[a-z0-9_]*/vehicle/(odom|state)"   # what drones take from the payload's FC
