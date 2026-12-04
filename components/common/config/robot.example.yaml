@@ -29,6 +29,7 @@ fc:
   baud: 921600           # must match the FC's SER_TELx_BAUD for the uXRCE-DDS port
   udp_port: 8888         # SITL only
   px4_namespace: ""      # uxrce_dds_client namespace on the FC; "" means /fmu/...
+  control: false         # true: the Pi may fly the drone (setpoints + mode/arm commands to PX4)
 
 mavlink:
   enabled: false         # mavlink-router: a second FC port carrying MAVLink -> UDP for QGC on another machine
