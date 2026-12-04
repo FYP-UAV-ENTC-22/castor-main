@@ -159,12 +159,10 @@ can show one and refuse to mix the other.
 
 ## Which containers run where
 
-`docker-compose.prod.yml` starts vehicle, system and the zenoh bridge everywhere.
-Localization and planning are in the compose profile `drone`: a drone's Pi runs
-them, the payload's Pi does not. On a Pi `castor-update` picks the profile from
-`zenoh.role` in robot.yaml; `COMPOSE_PROFILES` in `/etc/castor/stack.env`
-overrides it. `make stack-up` runs a drone; `COMPOSE_PROFILES= make stack-up` runs
-what the payload does.
+Every drone's Pi runs all of `docker-compose.prod.yml`: vehicle, localization,
+planning, system and the zenoh bridge. `make stack-up` runs the same on a laptop.
+The payload runs no containers: its computer is an ESP32 with its own firmware,
+[castor-payload](../castor-payload).
 
 ## Images are always tagged
 

@@ -113,7 +113,7 @@ def test_bridge_config(tmp_path):
     assert all(p.startswith("/drone2/") for p in ros["allow"]["publishers"])
     assert not any("fmu" in p for p in ros["allow"]["publishers"] + ros["allow"]["subscribers"])
     assert ros["allow"]["service_servers"] == [] and ros["allow"]["action_clients"] == []
-    # team commands, the payload FC's state, and of other drones only their mission state
+    # team commands, the payload's state, and of other drones only their mission state
     assert ros["allow"]["subscribers"] == ["/team/.*", "/payload[a-z0-9_]*/vehicle/(odom|state)",
                                            "/[a-z][a-z0-9_]*/system/mission"]
     # routers only connect to what multicast finds if told to
@@ -131,14 +131,9 @@ def test_sil_keys():
     assert cfg.env()["ROS_DOMAIN_ID"] == "22"
 
 
-def test_payload_role_and_bad_values():
-    cfg = cfg_from("robot: {id: 4, namespace: payload, hardware: sim}\nteam: {size: 1, index: 0}\n"
-                   "zenoh: {role: payload}")
-    assert bridge_config.allowed_subscribers(cfg) == ["/team/.*"]
-    doc = bridge_config.render(cfg)
-    assert doc["listen"]["endpoints"] == ["tcp/0.0.0.0:7447"] and "access_control" not in doc
-    with pytest.raises(ConfigError, match="must start with 'payload'"):
-        cfg_from("robot: {id: 4, namespace: box, hardware: sim}\nteam: {size: 1, index: 0}\n"
+def test_bad_values():
+    with pytest.raises(ConfigError, match="zenoh.role"):      # the payload is an ESP32, not a host with a robot.yaml
+        cfg_from("robot: {id: 4, namespace: payload, hardware: rpi4}\nteam: {size: 1, index: 0}\n"
                  "zenoh: {role: payload}")
     with pytest.raises(ConfigError, match="ros.domain_id"):
         cfg_from("robot: {id: 1, namespace: drone1, hardware: rpi5}\nteam: {size: 3, index: 0}\n"
@@ -156,8 +151,11 @@ def test_payload_role_and_bad_values():
 def test_ground_station_bridge_mirrors_drones():
     gcs = cfg_from("robot: {id: 9, namespace: gcs, hardware: laptop}\nteam: {size: 1, index: 0}\n"
                    "zenoh: {role: ground_station}")
-    allow = bridge_config.render(gcs)["plugins"]["ros2dds"]["allow"]
+    doc = bridge_config.render(gcs)
+    allow = doc["plugins"]["ros2dds"]["allow"]
     assert allow["publishers"] == ["/team/.*"]
+    # the payload's ESP32 connects to the drones only, so no UDP endpoint and no rule about its keys here
+    assert doc["listen"]["endpoints"] == ["tcp/0.0.0.0:7447"] and "access_control" not in doc
     drone = bridge_config.allowed_publishers(cfg_from(GOOD))
     # Every topic a drone publishes is something the ground station subscribes to.
     import re
