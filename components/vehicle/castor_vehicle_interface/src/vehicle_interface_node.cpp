@@ -15,7 +15,7 @@
 // (enable_setpoint_output, enable_commands). Only finite position + velocity +
 // yaw setpoints are forwarded (RAPTOR rejects anything else); RAPTOR itself holds
 // position when setpoints stop for 200 ms. Commands are ARM, DISARM, TAKEOFF,
-// RAPTOR and LAND only; PX4's own arming checks and failsafes still apply.
+// RAPTOR, LAND, POSITION and HOLD only; PX4's own arming checks and failsafes still apply.
 
 #include <chrono>
 #include <cmath>
@@ -286,6 +286,10 @@ private:
       out.param1 = static_cast<float>(raptor_nav_state_);
     } else if (c.command == C::LAND) {
       out.command = P::VEHICLE_CMD_NAV_LAND;
+    } else if (c.command == C::POSITION || c.command == C::HOLD) {
+      out.command = P::VEHICLE_CMD_SET_NAV_STATE;
+      out.param1 = static_cast<float>(c.command == C::POSITION ? VehicleStatus::NAVIGATION_STATE_POSCTL
+                                                                : VehicleStatus::NAVIGATION_STATE_AUTO_LOITER);
     } else {
       RCLCPP_ERROR(get_logger(), "unknown command '%s' ignored", c.command.c_str());
       return;
