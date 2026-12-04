@@ -21,13 +21,15 @@ from .robot_config import RobotConfig
 ODOM_MAX_HZ = 20
 
 
-# What a drone shares about itself: liveness, vehicle state, supervisor state, mission state, policy status,
-# and how the payload's pose reaches it (read by the payload's ESP32, which sends it to the ground over LoRa).
+# What a drone shares about itself: liveness, vehicle state, supervisor state, mission state, RAPTOR figure-8
+# state, policy status, and how the payload's pose reaches it (the last two are read by the payload's ESP32,
+# which sends them to the ground over LoRa).
 _DRONE_TOPICS = [
     "[a-z_]+/heartbeat",
     "vehicle/(odom|state)",
     "system/state",
     "system/mission",
+    "system/raptor",
     "planning/status",
     "localization/payload_link",
 ]

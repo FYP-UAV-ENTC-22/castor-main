@@ -50,6 +50,7 @@ class FcConfig:
     baud: int = 921600
     udp_port: int = 8888
     px4_namespace: str = ""          # uxrce_dds_client namespace; "" -> /fmu/...
+    control: bool = False            # the vehicle component forwards setpoints and commands to PX4
 
 
 @dataclass(frozen=True)
@@ -113,6 +114,7 @@ _SCHEMA: dict[str, dict[str, tuple[type, bool]]] = {
     "fc": {
         "enabled": (bool, False), "transport": (str, False), "device": (str, False),
         "baud": (int, False), "udp_port": (int, False), "px4_namespace": (str, False),
+        "control": (bool, False),
     },
     "mavlink": {
         "enabled": (bool, False), "device": (str, False), "baud": (int, False),

@@ -24,7 +24,12 @@ add_executable(mission src/mission_node.cpp)
 target_include_directories(mission PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 ament_target_dependencies(mission rclcpp castor_interfaces geometry_msgs nav_msgs)
 
-install(TARGETS supervisor mission DESTINATION lib/${PROJECT_NAME})
+# The app's RAPTOR switch: fly a figure 8 in RAPTOR while it is on.
+add_executable(raptor8 src/raptor8_node.cpp)
+target_include_directories(raptor8 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+ament_target_dependencies(raptor8 rclcpp castor_interfaces nav_msgs)
+
+install(TARGETS supervisor mission raptor8 DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY trees DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
@@ -33,6 +38,8 @@ if(BUILD_TESTING)
   target_include_directories(test_rules PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   ament_add_gtest(test_mission test/test_mission.cpp)
   target_include_directories(test_mission PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  ament_add_gtest(test_raptor8 test/test_raptor8.cpp)
+  target_include_directories(test_raptor8 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 endif()
 
 ament_package()
