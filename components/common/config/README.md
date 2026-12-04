@@ -42,8 +42,14 @@ each host's zenoh bridge carries only what its allow-lists name, chosen by
 
 | role | sends | receives |
 |---|---|---|
-| `drone` | its own `/<ns>/*/heartbeat`, `/<ns>/vehicle/{odom,state}` (odom rate-limited), `/<ns>/system/state`, `/<ns>/planning/status` | `/team/*` |
+| `drone` | its own `/<ns>/*/heartbeat`, `/<ns>/vehicle/{odom,state}` (odom rate-limited), `/<ns>/system/{state,mission}`, `/<ns>/planning/status`, `/<ns>/localization/payload_link` | `/team/*`, `/payload/vehicle/{odom,state}`, the other drones' `system/mission` |
 | `ground_station` | `/team/*` | the same topics from every drone |
+
+The payload has no Raspberry Pi, no robot.yaml and no bridge. Its ESP32
+([castor-payload](../../../castor-payload)) is the Wi-Fi access point all hosts join and a
+zenoh-pico client of every drone's bridge (UDP 7447): it publishes
+`/payload/vehicle/odom` to each drone directly, reads each drone's `payload_link`, and
+reports to the dashboard over LoRa.
 
 Raw PX4 topics (`/fmu/*`) and all services and actions stay on the drone.
 Bridges on one network find each other by multicast and connect (zenoh routers
