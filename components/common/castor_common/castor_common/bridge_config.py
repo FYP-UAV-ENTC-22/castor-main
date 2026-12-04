@@ -32,7 +32,7 @@ _DRONE_TOPICS = [
     "localization/payload_link",
 ]
 _ANY_DRONE = "[a-z][a-z0-9_]*"   # any robot namespace (robot_config enforces this shape)
-_PAYLOAD_TOPICS = "/payload[a-z0-9_]*/vehicle/(odom|state)"   # what drones take from the payload's FC
+_PAYLOAD_TOPICS = "/payload[a-z0-9_]*/vehicle/(odom|state)"   # what drones take from the payload's ESP32
 
 # The payload's ESP32-S3 publishes its FC odometry with zenoh-pico straight to every drone's
 # bridge, one UDP session per drone: UDP so a lost pose is skipped, never resent behind newer
@@ -54,15 +54,13 @@ def allowed_publishers(cfg: RobotConfig) -> list[str]:
 def allowed_subscribers(cfg: RobotConfig) -> list[str]:
     """Topics other hosts publish that subscribers on this host may receive.
 
-    A drone takes team commands from the ground station and, from other
-    drones, only their mission state (the mission node waits for the whole team
-    at take-off height).
+    A drone takes team commands from the ground station, the pose from the
+    payload's ESP32 and, from other drones, only their mission state (the mission
+    node waits for the whole team at take-off height).
     """
     if cfg.zenoh.role == "ground_station":
         return [f"/{_ANY_DRONE}/{t}" for t in _DRONE_TOPICS]
-    if cfg.zenoh.role == "drone":
-        return ["/team/.*", _PAYLOAD_TOPICS, f"/{_ANY_DRONE}/system/mission"]
-    return ["/team/.*"]
+    return ["/team/.*", _PAYLOAD_TOPICS, f"/{_ANY_DRONE}/system/mission"]
 
 
 def render(cfg: RobotConfig, domain_id: int | None = None) -> dict:

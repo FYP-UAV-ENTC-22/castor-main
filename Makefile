@@ -8,7 +8,7 @@ COLCON_TARGETS := build build-pkg test clean list-pkgs source
 DEV_COMPOSE := docker compose -f docker/docker-compose.dev.yml
 PROD_COMPOSE := docker compose -f docker/docker-compose.prod.yml
 # `make stack-up` runs your local builds against the laptop robot.yaml.
-STACK_ENV := COMPOSE_PROFILES=$${COMPOSE_PROFILES-drone} CASTOR_TAG=$${CASTOR_TAG:-local} CASTOR_ROBOT_CONFIG=$${CASTOR_ROBOT_CONFIG:-$(CURDIR)/docker/robot.laptop.yaml}
+STACK_ENV := CASTOR_TAG=$${CASTOR_TAG:-local} CASTOR_ROBOT_CONFIG=$${CASTOR_ROBOT_CONFIG:-$(CURDIR)/docker/robot.laptop.yaml}
 
 .DEFAULT_GOAL := help
 

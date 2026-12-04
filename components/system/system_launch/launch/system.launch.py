@@ -4,9 +4,6 @@
   takeoff_height:=2.0     mission node: metres above home before handing over to RAPTOR
   use_sim_time:=false     mission node: time its states on the simulator's /clock (stack_sim)
 
-The payload's Pi runs only the vehicle and system components, so its supervisor
-waits for vehicle alone and the mission node does not start there.
-
 The mission node is the temporary take-off / MARL / hold / land state machine. It
 commands nothing unless the ground station sends /team/command "takeoff", and its
 commands reach PX4 only if the vehicle component forwards them (enable_commands).
@@ -27,7 +24,6 @@ from castor_common.launch_helpers import RESPAWN_DELAY_S, component_group, robot
 
 def generate_launch_description():
     cfg = robot()
-    payload = cfg.zenoh.role == "payload"
     supervisor = Node(
         package="castor_supervisor",
         executable="supervisor",
@@ -36,7 +32,7 @@ def generate_launch_description():
             "robot_id": cfg.robot_id,
             "robot_namespace": cfg.namespace,
             "fc_enabled": cfg.fc.enabled,
-            "required_components": ["vehicle"] if payload else ["vehicle", "localization", "planning"],
+            "required_components": ["vehicle", "localization", "planning"],
             "update_gate_path": LaunchConfiguration("update_gate_path"),
             "mission_tree": PathJoinSubstitution([FindPackageShare("castor_supervisor"), "trees", "mission.xml"]),
         }],
@@ -76,5 +72,5 @@ def generate_launch_description():
         DeclareLaunchArgument("update_gate_path", default_value="/run/castor/update_gate"),
         DeclareLaunchArgument("takeoff_height", default_value="4.0"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
-        component_group("system", [supervisor, *([] if payload else [mission]), recorder]),
+        component_group("system", [supervisor, mission, recorder]),
     ])

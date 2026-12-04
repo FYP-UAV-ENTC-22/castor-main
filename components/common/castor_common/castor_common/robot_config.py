@@ -23,7 +23,7 @@ ENV_PATH = "CASTOR_ROBOT_CONFIG"
 
 HARDWARE = ("rpi4", "rpi5", "laptop", "workstation", "sim")
 FC_TRANSPORTS = ("serial", "udp")
-ZENOH_ROLES = ("drone", "payload", "ground_station")
+ZENOH_ROLES = ("drone", "ground_station")   # the payload is no host: its ESP32 (castor-payload) is a zenoh client
 # ROS 2 domain IDs that are safe on Linux (higher ones collide with ephemeral ports).
 _DOMAIN_OK = tuple(range(0, 102)) + tuple(range(215, 233))
 _IPV4 = re.compile(r"^(\d{1,3}\.){3}\d{1,3}$")
@@ -68,7 +68,7 @@ class UwbConfig:
 
 @dataclass(frozen=True)
 class ZenohConfig:
-    role: str = "drone"              # drone | payload | ground_station: decides the bridge allow-lists
+    role: str = "drone"              # drone | ground_station: decides the bridge allow-lists
     connect: tuple[str, ...] = ()    # other bridges / the ground station, e.g. tcp/10.0.0.5:7447
     listen_address: str = "0.0.0.0"  # 127.0.0.1 in stack_sim, where all bridges share one host
     listen_port: int = 7447
@@ -223,9 +223,6 @@ def parse(data: Any, source: str = "<string>") -> RobotConfig:
     zenoh = ZenohConfig(connect=connect, **zen_d)
     if zenoh.role not in ZENOH_ROLES:
         errors.append(f"'zenoh.role' must be one of {', '.join(ZENOH_ROLES)}; got {zenoh.role!r}")
-    if zenoh.role == "payload" and not robot["namespace"].startswith("payload"):
-        errors.append(f"a payload's 'robot.namespace' must start with 'payload' (drones subscribe to "
-                      f"/payload*/vehicle/...); got {robot['namespace']!r}")
     if not _IPV4.match(zenoh.listen_address):
         errors.append(f"'zenoh.listen_address' must be an IPv4 address; got {zenoh.listen_address!r}")
 
