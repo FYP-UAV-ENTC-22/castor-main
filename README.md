@@ -71,6 +71,8 @@ castor-main/
 │       ├── pegasus_simulator/  (fork) PX4 + ROS 2 bridge for Isaac Sim
 │       ├── assets/           S500 and payload rig generator, PX4 SITL settings
 │       └── stack_sim/        the onboard stacks of a simulated team, on Pegasus + PX4 SITL
+├── castor-payload/           (castor-payload) the payload's ESP32-S3 firmware: Wi-Fi access point, payload pose to the drones, LoRa status
+├── castor-cad/               (castor-cad) payload rig CAD
 └── castor-dashboard/         (castor-dashboard) ground station app: every drone's telemetry, RTK corrections; runs on a laptop, never on a Pi
 ```
 
@@ -85,7 +87,7 @@ Two rules hold across the workspace:
   carries over.
 
 `vehicle`, `localization`, `planning` and `system` run on every drone's
-Raspberry Pi. All five, simulation included, run on a laptop or GPU workstation
+Raspberry Pi. The payload has no Raspberry Pi, only the ESP32. All five, simulation included, run on a laptop or GPU workstation
 during simulation and training.
 
 ### Moving from the old `external/` layout

@@ -5,11 +5,7 @@
 #   zenoh-config                              renders the bridge config from robot.yaml, then exits
 #   zenoh-bridge                              the only route on or off the host, allow-listed topics only
 #
-# vehicle, system and the bridge always run (the payload's Pi runs only those); localization and
-# planning are in the profile "drone" (and in one of their own name):
-#
-#   COMPOSE_PROFILES     drone on a drone, empty on the payload. castor-update sets it from
-#                        robot.yaml's role; `make stack-up` and stack_sim run a drone
+# Every drone runs all of them. The payload runs none: it has an ESP32, not a Pi (castor-payload/).
 #
 # robot.yaml (default /etc/castor/robot.yaml) is the one per-robot file: id,
 # namespace, team slot, device paths, zenoh peers. Edit it, then restart the stack.
@@ -91,7 +87,6 @@ services:
 
   localization:
     <<: *ros-service
-    profiles: [drone, localization]
     image: ${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}/castor-localization:${CASTOR_TAG:-main}
     volumes:
       - ${CASTOR_ROBOT_CONFIG:-/etc/castor/robot.yaml}:/etc/castor/robot.yaml:ro
@@ -99,7 +94,6 @@ services:
 
   planning:
     <<: *ros-service
-    profiles: [drone, planning]
     image: ${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}/castor-planning:${CASTOR_TAG:-main}
     cap_add:
       - SYS_NICE          # lets the policy loop ask for SCHED_FIFO (sched_fifo_priority:=N)

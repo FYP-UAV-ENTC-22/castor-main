@@ -42,8 +42,8 @@ uwb:
   device: /dev/ttyACM0
 
 zenoh:
-  role: drone            # drone: share own state, accept /team/* and the payload's state
-                         # payload: the payload's FC (namespace payload*); ground_station: the reverse
+  role: drone            # drone: share own state, accept /team/* and the payload's pose (from its ESP32)
+                         # ground_station: the reverse
   connect: []            # other bridges / the ground station, e.g. ["tcp/192.168.1.10:7447"]
   listen_address: 0.0.0.0
   listen_port: 7447
