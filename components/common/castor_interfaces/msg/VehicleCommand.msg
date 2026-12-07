@@ -8,6 +8,8 @@ string DISARM=disarm
 string TAKEOFF=takeoff       # PX4 Takeoff mode to `altitude` above home; PX4 holds (Loiter) when it gets there
 string RAPTOR=raptor         # switch to the RAPTOR external mode
 string LAND=land             # PX4 Land mode at the current position; PX4 disarms on touchdown
+string POSITION=position     # PX4 Position mode (holds where it is; the RC sticks move it)
+string HOLD=hold             # PX4 Hold (Auto Loiter): holds where it is without RC input
 
 builtin_interfaces/Time stamp
 string command

@@ -75,8 +75,14 @@ robot.yaml (921600), and `UXRCE_DDS_DOM_ID` = 20. Leave `UXRCE_DDS_PTCFG` at 0
 topics on the Pi. Changing FC parameters is a deliberate manual step. Nothing
 in this repository writes to the flight controller.
 
-The vehicle container never arms and never changes modes. It forwards
-setpoints to PX4 only when launched with `enable_setpoint_output:=true`.
+The vehicle container forwards setpoints and commands (arm, take-off, mode
+changes) to PX4 only when robot.yaml has `fc.control: true` (or it is launched
+with `enable_setpoint_output:=true` / `enable_commands:=true`). With it off,
+nothing on the Pi can fly the drone.
+
+For the RAPTOR figure-8 switch in the app (system/raptor8), the FC also needs
+`MC_RAPTOR_ENABLE` 1, `MC_RAPTOR_OFFB` 1 (RAPTOR replaces Offboard and follows
+`trajectory_setpoint`) and `MC_RAPTOR_INTREF` 0.
 
 ## Safety
 
