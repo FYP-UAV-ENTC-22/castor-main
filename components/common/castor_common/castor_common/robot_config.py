@@ -62,12 +62,6 @@ class MavlinkConfig:
 
 
 @dataclass(frozen=True)
-class UwbConfig:
-    enabled: bool = False
-    device: str = "/dev/ttyACM0"
-
-
-@dataclass(frozen=True)
 class ZenohConfig:
     role: str = "drone"              # drone | ground_station: decides the bridge allow-lists
     connect: tuple[str, ...] = ()    # other bridges / the ground station, e.g. tcp/10.0.0.5:7447
@@ -86,7 +80,6 @@ class RobotConfig:
     ros: RosConfig = field(default_factory=RosConfig)
     fc: FcConfig = field(default_factory=FcConfig)
     mavlink: MavlinkConfig = field(default_factory=MavlinkConfig)
-    uwb: UwbConfig = field(default_factory=UwbConfig)
     zenoh: ZenohConfig = field(default_factory=ZenohConfig)
     source: str = ""
 
@@ -120,7 +113,6 @@ _SCHEMA: dict[str, dict[str, tuple[type, bool]]] = {
         "enabled": (bool, False), "device": (str, False), "baud": (int, False),
         "gcs_endpoints": (list, False),
     },
-    "uwb": {"enabled": (bool, False), "device": (str, False)},
     "zenoh": {
         "role": (str, False), "connect": (list, False), "listen_address": (str, False),
         "listen_port": (int, False),
@@ -177,7 +169,7 @@ def parse(data: Any, source: str = "<string>") -> RobotConfig:
     robot, team = data["robot"], data["team"]
     ros_d = data.get("ros") or {}
     fc_d, mav_d = data.get("fc") or {}, data.get("mavlink") or {}
-    uwb_d, zen_d = data.get("uwb") or {}, data.get("zenoh") or {}
+    zen_d = data.get("zenoh") or {}
 
     if robot["id"] < 1:
         errors.append(f"'robot.id' must be >= 1, got {robot['id']}")
@@ -214,8 +206,6 @@ def parse(data: Any, source: str = "<string>") -> RobotConfig:
     if mavlink.enabled and not mavlink.device.startswith("/dev/"):
         errors.append(f"'mavlink.device' must be a /dev path when mavlink.enabled; got {mavlink.device!r}")
 
-    uwb = UwbConfig(**uwb_d)
-
     connect = tuple(zen_d.pop("connect", ()))
     for ep in connect:
         if not isinstance(ep, str) or not _ZENOH_ENDPOINT.match(ep):
@@ -238,7 +228,7 @@ def parse(data: Any, source: str = "<string>") -> RobotConfig:
     return RobotConfig(
         robot_id=robot["id"], namespace=robot["namespace"], hardware=robot["hardware"],
         team_size=team["size"], team_index=team["index"],
-        ros=ros, fc=fc, mavlink=mavlink, uwb=uwb, zenoh=zenoh, source=source,
+        ros=ros, fc=fc, mavlink=mavlink, zenoh=zenoh, source=source,
     )
 
 
