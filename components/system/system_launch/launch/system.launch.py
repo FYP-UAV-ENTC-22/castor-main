@@ -1,4 +1,5 @@
-"""System component: the supervisor (YASMIN + behaviour trees), the mission node and optional recording.
+"""System component: the supervisor (YASMIN + behaviour trees), the mission node, the RAPTOR figure-8
+switch (raptor8) and optional recording.
 
   record:=true            record this robot's topics to MCAP under /var/log/castor/bags
   takeoff_height:=2.0     mission node: metres above home before handing over to RAPTOR
@@ -58,6 +59,20 @@ def generate_launch_description():
         respawn_delay=RESPAWN_DELAY_S,
     )
 
+    raptor8 = Node(
+        package="castor_supervisor",
+        executable="raptor8",
+        name="raptor8",
+        parameters=[{
+            "robot_id": cfg.robot_id,
+            "robot_namespace": cfg.namespace,
+            "control_enabled": cfg.fc.control,
+        }],
+        output="screen",
+        respawn=True,
+        respawn_delay=RESPAWN_DELAY_S,
+    )
+
     bag_dir = os.path.join("/var/log/castor/bags", f"{cfg.namespace}_{datetime.now():%Y%m%d_%H%M%S}")
     recorder = ExecuteProcess(
         condition=IfCondition(LaunchConfiguration("record")),
@@ -72,5 +87,5 @@ def generate_launch_description():
         DeclareLaunchArgument("update_gate_path", default_value="/run/castor/update_gate"),
         DeclareLaunchArgument("takeoff_height", default_value="4.0"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
-        component_group("system", [supervisor, mission, recorder]),
+        component_group("system", [supervisor, mission, raptor8, recorder]),
     ])

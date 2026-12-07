@@ -5,11 +5,13 @@ Driven entirely by robot.yaml (see components/common/config/robot.example.yaml):
   fc.enabled          start the Micro XRCE-DDS agent (serial for a real FC, udp for PX4 SITL)
   mavlink.enabled     start mavlink-router: FC MAVLink port -> UDP, for QGroundControl
   fc.px4_namespace    the uxrce_dds_client namespace set on the FC ("" = /fmu/...)
+  fc.control          forward setpoints and commands to PX4 (the launch arguments below default to it)
 
 The agent respawns, so the container keeps running with the FC unplugged and
 picks the link up when it appears. Setpoint and command forwarding to PX4 stay
-off unless launched with enable_setpoint_output:=true / enable_commands:=true
-(stack_sim turns both on through docker/docker-compose.stack_sim.yml).
+off unless robot.yaml has fc.control: true or the launch says
+enable_setpoint_output:=true / enable_commands:=true (stack_sim turns both on
+through docker/docker-compose.stack_sim.yml).
 """
 
 from launch import LaunchDescription
@@ -64,10 +66,10 @@ def generate_launch_description():
                                       respawn=True, respawn_delay=2.0))
 
     return LaunchDescription([
-        DeclareLaunchArgument("enable_setpoint_output", default_value="false",
-                              description="Forward <ns>/vehicle/setpoint to PX4. Off unless a flight test needs it."),
-        DeclareLaunchArgument("enable_commands", default_value="false",
-                              description="Forward <ns>/vehicle/command (arm, takeoff, RAPTOR, land) to PX4."),
+        DeclareLaunchArgument("enable_setpoint_output", default_value=str(cfg.fc.control).lower(),
+                              description="Forward <ns>/vehicle/setpoint to PX4. Default: robot.yaml fc.control."),
+        DeclareLaunchArgument("enable_commands", default_value=str(cfg.fc.control).lower(),
+                              description="Forward <ns>/vehicle/command (arm, takeoff, RAPTOR, land, position, hold) to PX4. Default: robot.yaml fc.control."),
         LogInfo(condition=IfCondition(enable_commands),
                 msg="COMMANDS ENABLED: <ns>/vehicle/command is forwarded to PX4 vehicle_command"),
         LogInfo(condition=IfCondition(enable_setpoints),

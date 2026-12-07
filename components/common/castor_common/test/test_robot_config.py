@@ -33,6 +33,13 @@ def test_minimal_config():
     cfg = cfg_from("robot: {id: 1, namespace: drone1, hardware: laptop}\nteam: {size: 1, index: 0}\n")
     assert cfg.one_hot() == [1.0]
     assert cfg.fc.enabled is False
+    assert cfg.fc.control is False        # nothing on the Pi flies the drone unless robot.yaml says so
+
+
+def test_fc_control():
+    cfg = cfg_from("robot: {id: 1, namespace: drone1, hardware: rpi5}\nteam: {size: 1, index: 0}\n"
+                   "fc: {enabled: true, control: true}\n")
+    assert cfg.fc.control is True
 
 
 @pytest.mark.parametrize("text, expect", [
@@ -111,6 +118,7 @@ def test_bridge_config(tmp_path):
     # LOCALHOST mode breaks discovery of late-starting Fast DDS nodes (see bridge_config.py)
     assert ros["ros_automatic_discovery_range"] == "SUBNET"
     assert all(p.startswith("/drone2/") for p in ros["allow"]["publishers"])
+    assert "/drone2/system/raptor" in ros["allow"]["publishers"]   # the ESP reads it for the app
     assert not any("fmu" in p for p in ros["allow"]["publishers"] + ros["allow"]["subscribers"])
     assert ros["allow"]["service_servers"] == [] and ros["allow"]["action_clients"] == []
     # team commands, the payload's state, and of other drones only their mission state
