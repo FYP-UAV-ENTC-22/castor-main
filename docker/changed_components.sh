@@ -53,7 +53,7 @@ for c in "${CASTOR_COMPONENTS[@]}"; do
             missing=1
         fi
     elif [ "$tests" -eq 1 ] && differs "components/$c" components/common ':(exclude,glob)**/*.md' ':(exclude)components/common/config' \
-            ':(exclude)components/*/tools' ':(exclude)components/vehicle/uwb_firmware' ':(exclude)components/*/Makefile' \
+            ':(exclude)components/*/tools' ':(exclude)components/*/Makefile' \
             ':(exclude)components/planning/skrl' ':(exclude)components/planning/MARL_cooperative_aerial_manipulation_ext'; then
         echo "$c"
     fi

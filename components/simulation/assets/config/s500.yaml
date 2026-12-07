@@ -57,7 +57,7 @@ mass:
     - {name: landing_gear, kind: landing_gear, mass: 0.180}
     - {name: battery_mount, kind: box, mass: 0.060, size: [0.300, 0.080, 0.020], pos: [0.0, 0.0, -0.036]}
     - {name: battery, kind: box, mass: 0.400, size: [0.135, 0.043, 0.035], pos: [0.0, 0.0, -0.061]}  # 4S, under the rails
-    - {name: avionics, kind: box, mass: 0.180, size: [0.090, 0.060, 0.030], pos: [0.0, 0.0, 0.0275]}  # Pixhawk 6C mini, Pi 5, UWB, RC, telemetry
+    - {name: avionics, kind: box, mass: 0.180, size: [0.090, 0.060, 0.030], pos: [0.0, 0.0, 0.0275]}  # Pixhawk 6C mini, Pi 5, RC, telemetry
     - {name: gps_mast, kind: box, mass: 0.040, size: [0.050, 0.050, 0.015], pos: [-0.060, 0.0, 0.110]}
     - {name: wiring_misc, kind: box, mass: 0.043, size: [0.120, 0.120, 0.020], pos: [0.0, 0.0, 0.0]}
 

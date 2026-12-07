@@ -76,14 +76,13 @@ services:
       - ${CASTOR_RUN_DIR:-/run/castor}:/run/castor
       - ${CASTOR_LOG_DIR:-/var/log/castor}:/var/log/castor
       # Whole /dev plus cgroup rules instead of `devices:`, so the container
-      # starts with the FC or UWB board unplugged and sees them when they appear.
+      # starts with the FC unplugged and sees it when it appears.
       - /dev:/dev
     device_cgroup_rules:
       - "c 204:* rmw"   # ttyAMA*  Pi PL011 UARTs (FC on GPIO 14/15)
       - "c 4:64 rmw"    # ttyS0    Pi mini UART
-      - "c 166:* rmw"   # ttyACM*  USB CDC: Nucleo / UWB board, FC over USB
+      - "c 166:* rmw"   # ttyACM*  USB CDC: FC over USB
       - "c 188:* rmw"   # ttyUSB*  USB serial adapters
-      - "c 189:* rmw"   # USB devices: ST-Link for flashing the UWB boards
 
   localization:
     <<: *ros-service

@@ -6,8 +6,8 @@
 Three quadrotors cooperatively carry a cable-suspended payload, a *flycrane*.
 Each drone runs the multi-agent reinforcement learning policy on its onboard
 computer, a Raspberry Pi, and sends setpoints to RAPTOR, a neural inner-loop
-controller running on the PX4 flight controller. Inter-UAV localisation is done
-with UWB ranging, so the system needs no external motion-capture rig.
+controller running on the PX4 flight controller. The payload broadcasts its own
+pose to the drones over Wi-Fi, so the system needs no external motion-capture rig.
 
 ENTC Batch 22, Group 25 final year project.
 
@@ -59,7 +59,6 @@ castor-main/
 ├── components/
 │   ├── vehicle/              flight controller and sensor interfacing
 │   │   ├── PX4-Autopilot/    (fork) flight firmware; the RAPTOR neural-policy module
-│   │   ├── uwb_firmware/     (castor-localization) UWB DW3000 ranging firmware, STM32
 │   │   └── tools/            MAVLink sniffer, RAPTOR goto
 │   ├── localization/         state estimation (empty for now)
 │   ├── planning/             the MARL policy: training source and onboard runtime

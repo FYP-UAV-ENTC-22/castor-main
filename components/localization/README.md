@@ -37,5 +37,5 @@ drone and sends it to the ground over LoRa for the app's control panel.
 
 ## Not here yet
 
-The payload's pose (from its own flight controller, over Wi-Fi) and UWB ranging. Raw UWB ranges come from the
-vehicle component, which owns the UWB hardware and its firmware ([`../vehicle/uwb_firmware`](../vehicle/uwb_firmware)).
+Fusion of the payload's pose, which the payload's own computer broadcasts over Wi-Fi
+([`castor-payload`](../../castor-payload)), with each drone's own estimate.
