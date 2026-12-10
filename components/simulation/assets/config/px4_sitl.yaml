@@ -10,8 +10,14 @@
 #   IMU_GYRO_RATEMAX    the physics rate (RAPTOR build only)
 #   IMU_INTEG_RATE      the physics rate (lockstep needs the estimator to run on every simulated IMU sample)
 
+# The payload rig every stack_sim run builds (a file in this folder), whatever rig the model was trained on.
+# The simulator flies the rig being built. A model trained on another rig still flies it, with
+# a warning: the policy is retrained for a new rig, so a mismatch is expected, not an error. Remove the key to fly
+# each model's own training rig (model.yaml rig.config). RIG= / --rig still pick another file for one run.
+rig: payload_rig_v0_2.yaml
+
 params:                    # every build
-  COM_RC_IN_MODE: 4        # no sticks: the mission arms in Takeoff mode, never in a manual one
+  COM_RC_IN_MODE: 4       # no sticks: the mission arms in Takeoff mode, never in a manual one
   NAV_RCL_ACT: 0
   NAV_DLL_ACT: 0           # no ground station link
   COM_DISARM_LAND: -1      # the land detector must not disarm a drone hanging on a cable
@@ -19,6 +25,14 @@ params:                    # every build
   MPC_TKO_SPEED: 0.7       # m/s climb in Takeoff mode
   NAV_MC_ALT_RAD: 0.1      # PX4 ends Takeoff this close to the target height (default 0.8 m), then holds there
   UXRCE_DDS_SYNCT: 0       # PX4's clock is the simulation's, the agents' the host's: do not sync them
+
+# PX4's ground-station link (UDP 18570 + instance), shaped like the real drones' telemetry radio port once PX4 has
+# booted: their extras.txt starts MAVLink at this rate in custom mode with these streams. SITL's own link is 4 MB/s in normal mode, far more than the radio carries,
+# so the dashboard's mock radio (stack_sim.sh radio) would report most telemetry lost. Remove the key to keep PX4's
+# default link.
+gcs_link:
+  rate: 1200               # B/s
+  streams: {SYS_STATUS: 1, GPS_RAW_INT: 1, GLOBAL_POSITION_INT: 2, EXTENDED_SYS_STATE: 0.5}   # Hz; HEARTBEAT always
 
 raptor_params:             # px4_sitl_raptor only
   MC_RAPTOR_ENABLE: 1

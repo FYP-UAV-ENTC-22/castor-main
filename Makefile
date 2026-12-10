@@ -126,11 +126,12 @@ sim-train-smoke: sim-up
 	$(SIM_COMPOSE) exec -w /home/ws/$(MARL_DIR) simulation /isaac-sim/python.sh scripts/skrl/train.py \
 	  --task=Isaac-flycrane-payload-decentralized-hovering-v0 --headless --num_envs=8 --max_iterations=3 --seed=42 --algorithm=MAPPO; \
 	  s=$$?; $(MAKE) --no-print-directory sim-own; exit $$s
-# stack_sim's simulator: the model's rig (MODEL=<name>/<version>, default models/DEFAULT; the rig file it names in
-# components/simulation/assets/config) on the ground, one disarmed PX4 SITL per drone, until the window closes.
+# stack_sim's simulator: px4_sitl.yaml's rig (else the rig MODEL=<name>/<version> was trained on, default
+# models/DEFAULT) on the ground, one disarmed PX4 SITL per drone, until the window closes.
 # PX4 i waits for robot i+1's stack (components/simulation/stack_sim/stack_sim.sh up, with the same model).
 # Ground truth on sim/* and, with /clock, in each robot's domain.
-# Options: MODEL=, RIG=<file> (must match the model), HEADLESS=1, DURATION=s, PX4_BUILD=px4_sitl_default (default:
+# Options: MODEL=, RIG=<file> (default: px4_sitl.yaml's rig, payload rig v0.2; a rig the model was not trained on
+# flies with a warning), HEADLESS=1, DURATION=s, PX4_BUILD=px4_sitl_default (default:
 # the RAPTOR build), RENDER_EVERY=N (GUI: draw every Nth step, so rendering does not starve the stacks' policy loop
 # below its trained rate; try 10-20 if the payload will not lift with the window open). Needs make sim-px4 once.
 sim-pegasus-ros2: sim-up

@@ -17,6 +17,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 _instances: dict[int, dict[str, str]] = {}
@@ -24,6 +26,7 @@ _build = "px4_sitl_default"
 _workdir_root = Path("/tmp/castor-px4")
 _extra: dict[str, str] = {}
 _fresh_params = True
+_gcs_link: dict | None = None
 
 
 def read_env_file(path: str) -> dict[int, dict[str, str]]:
@@ -68,11 +71,42 @@ class CastorPX4LaunchTool:
         if _fresh_params:
             for saved in ("parameters.bson", "parameters_backup.bson"):
                 (self.workdir / saved).unlink(missing_ok=True)
-        log = open(self.workdir / "px4.log", "ab")
+        start = (self.workdir / "px4.log").stat().st_size if (self.workdir / "px4.log").exists() else 0
+        log = open(self.workdir / "px4.log", "ab")         # appends: earlier runs stay above `start`
         self.px4_process = subprocess.Popen(
             [binary, f"{self.px4_dir}/ROMFS/px4fmu_common/", "-s", self.rc_script, "-i", str(self.vehicle_id), "-d"],
             cwd=self.workdir, env=self.environment, stdout=log, stderr=subprocess.STDOUT)
         (self.workdir / "px4.pid").write_text(str(self.px4_process.pid))
+        if _gcs_link:
+            threading.Thread(target=self._shape_gcs_link, args=(self.px4_process, start), daemon=True).start()
+
+    def _shape_gcs_link(self, proc, start, timeout=600.0):
+        """Once PX4 has booted, restart its ground-station link the way the real drones' extras.txt starts their
+        telemetry radio port (px4_sitl.yaml gcs_link): that rate, custom mode, those streams. Through PX4's own client
+        (bin/px4-mavlink --instance N), so the PX4 fork is not patched. The port and the latching stay as before."""
+        log = self.workdir / "px4.log"
+        end = time.time() + timeout          # PX4's boot waits for the simulator's HIL connection
+        while time.time() < end and proc.poll() is None:
+            try:
+                if b"Startup script returned successfully" in log.read_bytes()[start:]:     # this run's boot
+                    break
+            except OSError:
+                pass
+            time.sleep(1.0)
+        else:
+            return
+        client, i = f"{self.px4_dir}/build/{_build}/bin/px4-mavlink", str(self.vehicle_id)
+        port = str(18570 + self.vehicle_id)
+        steps = [["stop", "-u", port], ["start", "-x", "-u", port, "-r", str(int(_gcs_link["rate"])), "-m", "custom"]]
+        steps += [["stream", "-u", port, "-s", name, "-r", str(hz)] for name, hz in _gcs_link["streams"].items()]
+        failed = []
+        for step in steps:
+            r = subprocess.run([client, "--instance", i] + step, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            failed += [] if r.returncode == 0 else [" ".join(step)]
+            time.sleep(0.5 if step[0] == "stop" else 0.0)
+        print(f"[castor_px4] instance {i}: ground-station link on udp {port} at {_gcs_link['rate']} B/s, custom, "
+              f"{', '.join(f'{k} {v} Hz' for k, v in _gcs_link['streams'].items())}"
+              + (f"; FAILED: {'; '.join(failed)}" if failed else ""), flush=True)
 
     def _kill_stale(self):
         """A PX4 left behind by a simulator that died without stopping it would keep this instance's ports."""
@@ -103,12 +137,15 @@ def stack_env(instance: int) -> dict[str, str]:
 
 def install(px4_env_file: str | None = None, build: str = "px4_sitl_default",
             workdir_root: str | None = None, extra_env: dict[str, str] | None = None,
-            instances: dict[int, dict[str, str]] | None = None, fresh_params: bool = True) -> None:
+            instances: dict[int, dict[str, str]] | None = None, fresh_params: bool = True,
+            gcs_link: dict | None = None) -> None:
     """Make Pegasus' PX4 backend use CastorPX4LaunchTool. Call before vehicles start.
 
     instances: per-instance environment, used instead of px4_env_file.
-    fresh_params: start every instance from its airframe defaults plus extra_env, dropping saved parameters."""
-    global _instances, _build, _workdir_root, _extra, _fresh_params
+    fresh_params: start every instance from its airframe defaults plus extra_env, dropping saved parameters.
+    gcs_link: {rate: B/s, streams: {NAME: Hz}} to shape each instance's ground-station link like the real radio
+    port once PX4 has booted (px4_sitl.yaml gcs_link); None keeps PX4's default link."""
+    global _instances, _build, _workdir_root, _extra, _fresh_params, _gcs_link
     from pegasus.simulator.logic.backends import px4_mavlink_backend
 
     if instances is not None:
@@ -118,6 +155,7 @@ def install(px4_env_file: str | None = None, build: str = "px4_sitl_default",
     _build = build
     _extra = dict(extra_env or {})
     _fresh_params = fresh_params
+    _gcs_link = dict(gcs_link) if gcs_link else None
     if workdir_root:
         _workdir_root = Path(workdir_root)
     px4_mavlink_backend.PX4LaunchTool = CastorPX4LaunchTool

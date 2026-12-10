@@ -332,9 +332,14 @@ RUN python3 -m venv /opt/px4-venv \
 # side (skrl, the MARL ext) does not download Isaac Lab's dependencies again.
 # Downloads go through a BuildKit cache mount, outside the image: a rebuilt
 # layer, or a retry after a dropped connection, fetches only what is new.
+# packaging stays at the 23.0 Isaac Sim ships: in Isaac's Python any other version
+# (24.1, 25.0 and 26.4 tried) leaves pip unable to start ("No module named
+# 'pip._vendor.packaging._structures'"), and newer pytest releases (an Isaac Lab
+# dependency) otherwise pull one in. The pin joins the torch pins for every later step.
 COPY --from=simmeta isaaclab /opt/castor/sim-meta/IsaacLab
 RUN --mount=type=cache,id=castor-sim-pip,target=/root/.cache/pip,sharing=locked \
     cd /opt/castor/sim-meta \
+    && echo "packaging==23.0" >> /opt/torch-constraints.txt \
     && export PIP_CONSTRAINT=/opt/torch-constraints.txt PIP_DEFAULT_TIMEOUT=60 PIP_RETRIES=10 \
     && /isaac-sim/python.sh -m pip install toml "setuptools<81" \
     && /isaac-sim/python.sh -m pip install --no-build-isolation flatdict==4.0.1 \

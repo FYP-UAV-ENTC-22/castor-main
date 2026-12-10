@@ -3,10 +3,11 @@
     make sim-pegasus-ros2                     # GUI, until the window closes; HEADLESS=1, MODEL=, DURATION=s
     /isaac-sim/python.sh components/simulation/stack_sim/stack_sim_pegasus.py --headless --duration 60
 
-Everything comes from the assets (rig_check.py): the model package (--model, default models/DEFAULT) names the rig it
-was trained on (model.yaml rig.config), which is loaded from components/simulation/assets/config with its vehicle file;
-the model's other rig numbers are checked against it and a mismatch stops the run. --rig picks another rig file (it
-must still match the model), --set / --vset override keys. Everything starts on the ground, as PX4 expects at boot:
+Everything comes from the assets (rig_check.py): the rig is px4_sitl.yaml's `rig` (the rig being built, payload rig
+v0.2), else the rig the model (--model, default models/DEFAULT) was trained on (model.yaml rig.config); it is loaded
+from components/simulation/assets/config with its vehicle file. On the training rig a mismatch with the model's rig
+numbers stops the run; on another rig it is a warning, since the policy is retrained for it. --rig picks another rig
+file for one run, --set / --vset override keys. Everything starts on the ground, as PX4 expects at boot:
 each drone on its skids at its formation x, y and yaw, the payload resting on the ground, the cables slack. Nothing
 arms or takes off; the drones wait for commands from their stacks.
 
@@ -95,8 +96,11 @@ try:
     plan = R.plan(args.model, args.rig, args.set + ([f"num_drones={args.drones}"] if args.drones else []), args.vset)
 except (R.RigError, C.ConfigError, OSError) as e:
     parser.error(str(e))
-if plan.mismatches:
+if plan.refused:
     parser.error(f"the rig in the assets is not the rig {plan.model_id} was trained on: " + "; ".join(plan.mismatches))
+if plan.untrained:  # another rig on purpose (px4_sitl.yaml rig or --rig): the policy is retrained for it later
+    print(f"[stack_sim] WARNING: {plan.model_id} was not trained on {plan.rig_file}; it flies it with its training "
+          f"rig's numbers until it is retrained:\n  " + "\n  ".join(plan.mismatches), flush=True)
 rig = plan.rig
 try:
     payload_link_cfg = None if args.exact_payload or args.no_payload else R.payload_link(plan)
@@ -339,7 +343,8 @@ def main():
     vinfo = U.vehicle_info(rig, vehicle_cfg, os.path.join(C.GENERATED_DIR, "runs"), ROBOTS["Iris"], unique=True)
     px4_params = R.px4_parameters(plan, args.build, PHYSICS_HZ, vinfo.total_mass, payload=not args.no_payload)
     if os.environ.get("T_GYRO"): px4_params["PX4_PARAM_IMU_GYRO_RATEMAX"] = os.environ["T_GYRO"]
-    castor_px4.install(build=args.build, instances=instances, extra_env=px4_params, fresh_params=not args.keep_params)
+    castor_px4.install(build=args.build, instances=instances, extra_env=px4_params, fresh_params=not args.keep_params,
+                       gcs_link=plan.sitl.get("gcs_link"))     # shaped like the real radio port (px4_sitl.yaml)
     print("[stack_sim] PX4 parameters: " + ", ".join(f"{k[len('PX4_PARAM_'):]}={v}" for k, v in px4_params.items()))
 
     layout, warnings = U.rig_layout_for(rig, vinfo)
