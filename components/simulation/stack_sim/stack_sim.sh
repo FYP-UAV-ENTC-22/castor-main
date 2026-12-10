@@ -13,6 +13,11 @@
 #   stack_sim.sh mission | watch        every drone's mission state, once | every change until Ctrl-C
 #   stack_sim.sh planning               every drone's planning mode, lift and hand-over check
 #
+# Faults, while the simulator runs:
+#   stack_sim.sh rtk [FIX [DRONE...]]   every drone's (or the listed drones') GNSS receiver to FIX: fixed, float,
+#                                       dgps, 3d, none (px4_sitl.yaml gps.profiles; PX4 gets the fix and its error);
+#                                       no FIX: list each drone's fix
+#
 # The dashboard's links to the simulated team (castor-dashboard, Real/Simulator set to Simulator and this machine's
 # address), each in its own terminal, after `up` and the simulator; type their commands, Ctrl-C stops:
 #   stack_sim.sh radio [ground_link.py options]   the base radio (TCP 7510, PX4 SITL's MAVLink) and the base station's
@@ -54,7 +59,7 @@ COMPOSE=(docker compose -f "$ROOT/docker/docker-compose.prod.yml" -f "$ROOT/dock
 TAG="${CASTOR_TAG:-}" MODEL="" OWN_STATE=localization
 
 cmd="${1:-}"; shift || true
-if [ "$cmd" != goal ] && [ "$cmd" != radio ] && [ "$cmd" != lora ]; then   # those pass their arguments on
+if [ "$cmd" != goal ] && [ "$cmd" != radio ] && [ "$cmd" != lora ] && [ "$cmd" != rtk ]; then   # those pass theirs on
     while [ $# -gt 0 ]; do
         case "$1" in
             --tag) TAG="$2"; shift 2 ;;
@@ -171,6 +176,9 @@ takeoff | land | mission | watch | planning)
 goal)
     [ $# -ge 3 ] || { echo "usage: stack_sim.sh goal X Y Z [YAW_DEG]" >&2; exit 2; }
     team goal "$1" "$2" "$3" "${4:-0}" $(drones)
+    ;;
+rtk)
+    exec python3 "$HERE/gnss.py" rtk "$@"     # the simulator has the host's network: its UDP 7513 is ours
     ;;
 radio)
     # PX4 SITL runs in the simulation container (host network), so its GCS ports are on this machine's 127.0.0.1.

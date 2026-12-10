@@ -12,10 +12,10 @@ It stands in for two pieces of hardware at once:
                 re-packed as MAVLink 1, so messages a real SiK link could not carry are dropped
                 here too (see dev-docs knowledge/hardware/qgc-and-the-telemetry-radio.md).
   base station  recorded RTCM on a second TCP port, so the dashboard's Corrections page has a
-                real stream to rate-limit and measure. Nothing in the simulated chain consumes
-                RTCM: PX4 SITL's GPS reports a fix type and never reads corrections. To test what
-                the dashboard does when RTK degrades, use the `rtk` command below, which rewrites
-                GPS_RAW_INT.fix_type on its way through.
+                real stream to rate-limit and measure, and its GPS_RTCM_DATA takes the radio's
+                airtime from telemetry as on a field day. PX4 SITL drops it: it has no receiver to
+                give it to. The fix each drone has is the simulator's (gnss.py), and the `rtk`
+                command below changes it there, so PX4's estimator gets the worse fix too.
 
 Not here: the payload's LoRa status frames. On the aircraft those come from the ESP32-S3, which
 reads each drone's `localization/payload_link`, so the honest source is that topic over ROS.
@@ -31,7 +31,8 @@ needs pymavlink, which Isaac's Python in the simulation container has:
 
 Commands on its own input, one per line:
 
-    rtk float | fixed | 3d | none    what every drone reports as its GPS fix ("none" = PX4's own)
+    rtk [<fix> [drone ...]]          change the simulated receivers' fix (fixed, float, dgps, 3d,
+                                     none: px4_sitl.yaml gps.profiles); no fix: list them
     loss <fraction>                  message loss each way, 0 to 1
     down <bytes/s> | up <bytes/s>    the airtime budget
     status                           what is connected, and the counters
@@ -51,12 +52,12 @@ import time
 
 from pymavlink.dialects.v20 import common as mav
 
+import gnss
 from mock_link import Served
 
 SLOTS = 5                   # the radio gives a slot to this many nodes, whether they are there or not
 CYCLE = 0.35                # s for one round of slots
 BUFFER = 2048               # B a drone's radio holds before it drops
-FIX = {"3d": 3, "float": 5, "fixed": 6}
 HERE = os.path.dirname(os.path.abspath(__file__))
 RTCM = os.path.join(HERE, "../../../castor-dashboard/gcs/tests/oct6_rtcm.jsonl")
 
@@ -76,7 +77,6 @@ class Radio:
         self.held = [0] * args.drones
         self.overflow = [0] * args.drones
         self.sent = self.dropped = self.refused = 0
-        self.fix = None                                 # None: whatever PX4 says
         self.heard = [0.0] * args.drones
         self.s = []
         for i in range(args.drones):
@@ -132,12 +132,9 @@ class Radio:
 
     def as_mavlink1(self, m, src=None):
         """A message from PX4 as the radio would carry it: MAVLink 1, or nothing when it cannot be.
-        Its own system, component and sequence number, unless src = (system, component, seq).
-        This is also where a forced GPS fix type is applied, to test the dashboard's RTK warnings."""
+        Its own system, component and sequence number, unless src = (system, component, seq)."""
         if m.get_msgId() > 255:
             return None
-        if self.fix is not None and m.get_type() == "GPS_RAW_INT":
-            m.fix_type = self.fix
         d = self.down
         d.srcSystem, d.srcComponent, d.seq = src or (m.get_srcSystem(), m.get_srcComponent(), m.get_seq())
         try:
@@ -232,10 +229,8 @@ def commands(radio, base, args):
         try:
             if c in ("quit", "exit"):
                 return
-            elif c == "rtk":
-                want = (w[1] if len(w) > 1 else "none").lower()
-                radio.fix = FIX.get(want)
-                say("GPS fix forced to", want if radio.fix else "whatever PX4 reports")
+            elif c == "rtk":                 # the simulator owns the fix: PX4 and the dashboard both see it
+                say(gnss.send(" ".join(["rtk"] + [x.lower() for x in w[1:]])))
             elif c == "loss":
                 args.loss = max(0.0, min(1.0, float(w[1])))
                 say("loss", args.loss)
@@ -275,7 +270,7 @@ def main():
         return 1
     say(f"radio on tcp/{args.radio_port}, corrections on tcp/{args.rtcm_port}, bound to {args.bind}")
     say(f"{args.drones} PX4 instances at {args.px4_host}:{args.px4_base}..{args.px4_base + args.drones - 1}")
-    say("set the dashboard to Simulator and press Connect. Type `status`, or `rtk float` to degrade RTK.")
+    say("set the dashboard to Simulator and press Connect. Type `status`, or `rtk float 2` to degrade drone2's RTK.")
     try:
         commands(radio, base, args)
     except KeyboardInterrupt:

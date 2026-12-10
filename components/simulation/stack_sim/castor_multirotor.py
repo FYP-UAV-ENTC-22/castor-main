@@ -9,12 +9,16 @@ Two things differ from Pegasus' own classes:
                      lockstep protocol's own (PX4 answers the sensors of step k during step k + 1).
   motor lag          Pegasus' rotors follow their command instantly. LaggedThrustCurve gives them a first-order lag
                      (the vehicle file's propulsion.motor_time_constant).
+  GNSS receiver      CastorGnss replaces Pegasus' GPS error with gnss.py's, whose fix can change while it runs.
 
 Import after SimulationApp exists, as everything that needs Pegasus.
 """
 
 import math
 
+import numpy as np
+from pegasus.simulator.logic.sensors import GPS, Sensor
+from pegasus.simulator.logic.sensors.geo_mag_utils import reprojection
 from pegasus.simulator.logic.thrusters import QuadraticThrustCurve
 from pegasus.simulator.logic.vehicles.multirotor import Multirotor
 from pegasus.simulator.logic.vehicles.vehicle import Vehicle
@@ -34,6 +38,46 @@ class LaggedThrustCurve(QuadraticThrustCurve):
             self._lagged = [keep * w + (1.0 - keep) * float(ref) for w, ref in zip(self._lagged, self._input_reference)]
             self._input_reference = list(self._lagged)
         return super().update(state, dt)
+
+
+class CastorGnss(GPS):
+    """Pegasus' GPS sensor with the error of receiver `index` in gnss.TeamGnss, and its fix, eph, epv and satellites.
+
+    Two Pegasus defects are avoided without patching the fork. Its GPS scales white noise by sqrt(dt) where a noise
+    density needs 1/sqrt(dt) (2e-5 m/sqrt(Hz) at 5 Hz gave 9 um, a perfect receiver), and decays its bias once per
+    update instead of per second. Its PX4 backend sends int(eph) as HIL_GPS eph, which is in centimetres, so a receiver
+    reporting 0.02 m reached PX4 as 0 and one reporting 1.5 m as 1 cm: this sensor gives it centimetres."""
+
+    def __init__(self, team, index: int, update_rate: float):
+        super().__init__({"update_rate": update_rate})
+        self._team, self._index, self._t = team, index, 0.0
+
+    @Sensor.update_at_rate
+    def update(self, state, dt: float):
+        self._t += dt
+        err, vel_err, p = self._team.error(self._index, self._t, dt)
+        lat0, lon0 = np.radians(self._origin_lat), np.radians(self._origin_lon)
+        lat, lon = reprojection(state.position + err, lat0, lon0)
+        lat_gt, lon_gt = reprojection(state.position, lat0, lon0)
+        v = state.linear_velocity + vel_err  # ENU
+        self._state = {
+            "latitude": np.degrees(lat),
+            "longitude": np.degrees(lon),
+            "altitude": state.position[2] + err[2] + self._origin_alt,
+            "eph": 100.0 * p["eph"],  # cm, see the class note
+            "epv": 100.0 * p["epv"],
+            "speed": float(np.linalg.norm(v[:2])),
+            "velocity_north": v[1],
+            "velocity_east": v[0],
+            "velocity_down": -v[2],
+            "fix_type": p["fix_type"],
+            "cog": 0.0,  # as Pegasus: PX4's estimator does not use it
+            "sattelites_visible": p["satellites"],  # Pegasus' spelling
+            "latitude_gt": lat_gt,  # radians, as Pegasus leaves them
+            "longitude_gt": lon_gt,
+            "altitude_gt": state.position[2] + self._origin_alt,
+        }
+        return self._state
 
 
 class CastorMultirotor(Multirotor):

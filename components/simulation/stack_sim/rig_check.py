@@ -201,10 +201,18 @@ def payload_link(p: RigPlan) -> dict | None:
     return cfg if cfg.get("enabled", True) else None
 
 
-def gps_sensor(p: RigPlan) -> dict | None:
-    """Pegasus GPS sensor settings, or None for Pegasus' default receiver."""
+def gps_receiver(p: RigPlan) -> dict | None:
+    """The rtk model's receiver: {update_rate, start, profiles} checked by gnss.py, or None for Pegasus' default
+    receiver. Raises gnss.GnssConfigError on a bad profile."""
+    import gnss
+
     gps = p.sitl.get("gps") or {}
-    return dict(gps["rtk_sensor"]) if gps.get("model") == "rtk" else None
+    if gps.get("model") != "rtk":
+        return None
+    rx = dict(gps.get("receiver") or {})
+    start = str(rx.get("start", "fixed"))
+    return {"update_rate": float(rx.get("update_rate", 5.0)), "start": start,
+            "profiles": gnss.check_profiles(gps.get("profiles"), start)}
 
 
 def main():

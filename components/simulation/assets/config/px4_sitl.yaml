@@ -41,20 +41,33 @@ raptor_params:             # px4_sitl_raptor only
 
 gps:
   model: rtk               # rtk | pegasus (Pegasus' default receiver: metre-level, random walk)
-  # Pegasus GPS sensor settings for the rtk model. Pegasus' defaults model a metre-level receiver whose random walk
-  # lets the drones' estimates drift apart by more than the formation tolerates. ("sattelites" is Pegasus' spelling.)
-  rtk_sensor:
+  # The rtk model: one receiver per drone (stack_sim/gnss.py) whose fix is changed while the simulator runs, with
+  # `stack_sim.sh rtk <fix> [drone...]` or the radio mock's `rtk` command. Corrections are not simulated: the fix is
+  # set, and its error follows the profile below.
+  receiver:
     update_rate: 5.0       # Hz: fixes per second of the F9P as PX4 runs it (Pegasus' default is one per physics step)
-    eph: 0.02
-    epv: 0.03
-    fix_type: 6
-    gps_xy_random_walk: 0.0
-    gps_z_random_walk: 0.0
-    gps_xy_noise_density: 2.0e-5
-    gps_z_noise_density: 4.0e-5
-    gps_vxy_noise_density: 0.02
-    gps_vz_noise_density: 0.04
-    sattelites_visible: 18
+    start: fixed           # the fix every receiver boots with
+  # One profile per fix. fix_type as GPS_RAW_INT (1 none, 3 3D, 4 DGPS, 5 RTK float, 6 RTK fixed). eph/epv: the
+  # accuracy the receiver reports (m), which EKF2 uses as max(eph, EKF2_GPS_P_NOISE). Error per axis, m, 1 sigma:
+  # white noise sigma_h/sigma_v on every fix, plus a bias bias_h/bias_v with correlation time bias_tau (s); `common`
+  # is the share of the bias variance all receivers in that fix have in common. vel_sigma: m/s per axis.
+  # Sources: u-blox ZED-F9P datasheet, horizontal CEP: RTK 0.01 m + 1 ppm, SBAS 1.0 m, standalone 1.5 m (CEP is
+  # 1.18 sigma per axis). Assumed, no source: the float figures, vertical 1.6-2x horizontal, every bias_tau and common,
+  # vel_sigma 0.05.
+  profiles:
+    fixed: {fix_type: 6, eph: 0.02, epv: 0.03, sigma_h: 0.004, sigma_v: 0.008, bias_h: 0.0075, bias_v: 0.015,
+            bias_tau: 60.0, common: 0.0, vel_sigma: 0.05, satellites: 18}
+    float: {fix_type: 5, eph: 0.3, epv: 0.5, sigma_h: 0.02, sigma_v: 0.04, bias_h: 0.25, bias_v: 0.4,
+            bias_tau: 30.0, common: 0.5, vel_sigma: 0.05, satellites: 16}
+    dgps:  {fix_type: 4, eph: 1.0, epv: 1.7, sigma_h: 0.1, sigma_v: 0.2, bias_h: 0.84, bias_v: 1.5,
+            bias_tau: 120.0, common: 0.8, vel_sigma: 0.05, satellites: 14}
+    3d:    {fix_type: 3, eph: 1.5, epv: 2.5, sigma_h: 0.15, sigma_v: 0.3, bias_h: 1.26, bias_v: 2.2,
+            bias_tau: 120.0, common: 0.8, vel_sigma: 0.05, satellites: 12}
+    none:  {fix_type: 1, eph: 99.0, epv: 99.0, sigma_h: 0.15, sigma_v: 0.3, bias_h: 1.26, bias_v: 2.2,
+            bias_tau: 120.0, common: 0.8, vel_sigma: 0.05, satellites: 3}
+    # No error at all: what every stack_sim flight had before these profiles, to compare against
+    ideal: {fix_type: 6, eph: 0.02, epv: 0.03, sigma_h: 0.0, sigma_v: 0.0, bias_h: 0.0, bias_v: 0.0,
+            bias_tau: 60.0, common: 0.0, vel_sigma: 0.0, satellites: 18}
   rtk_params:              # EKF2 with an RTK receiver: GNSS height beats the barometer
     EKF2_HGT_REF: 1
     EKF2_GPS_P_NOISE: 0.05
