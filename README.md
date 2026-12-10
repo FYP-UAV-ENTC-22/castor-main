@@ -21,16 +21,17 @@ cd castor-main
 ./setup.sh
 ```
 
-`setup.sh` fetches every submodule, links an existing Isaac Sim install, builds
-the `castor` conda environment, and — if you are an org member — pulls the
-private developer docs. It does **not** install Isaac Sim; point it at one you
-already have:
+`setup.sh` is safe to re-run, and re-running it is how you catch up. It
+fast-forwards `main` to `origin/main` (only on a clean `main`; other branches are
+left alone), updates every submodule to the pinned commit, reports checkouts left
+over from older layouts, and pulls the private developer docs if you are an org
+member. Then it asks whether to pull the onboard stack images and the simulation
+image. Nothing is installed on the host: Isaac Sim, Isaac Lab, Pegasus, PX4 SITL
+and training all come from the simulation image (private, so `docker login
+ghcr.io` first).
 
-```bash
-ISAACSIM_PATH=/path/to/isaacsim ./setup.sh
-```
-
-Useful flags: `--skip-env` (submodules and docs only), `--skip-docs`, `--help`.
+Flags: `--images`, `--sim`, `--all`, `--no-images`, `--no-pull`, `--recursive`,
+`--skip-docs`, `--help`.
 
 Then, in every new shell:
 
@@ -100,7 +101,7 @@ for d in external/*/; do git -C "$d" status --short --branch; done
 rm -rf external                 # only once nothing above needs saving
 git submodule sync
 git submodule update --init     # fetches each submodule at its new path
-./setup.sh                      # rebuilds the conda env against the new paths
+./setup.sh                      # catches up with main and reports leftovers
 ```
 
 A fresh clone plus `./setup.sh` gets the same result.

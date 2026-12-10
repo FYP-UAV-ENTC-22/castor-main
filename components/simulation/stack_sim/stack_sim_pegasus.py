@@ -37,6 +37,10 @@ IMU_GYRO_RATEMAX and IMU_INTEG_RATE = the physics rate, 400 Hz).
 In the GUI, keys 1..9 cut drone<k>'s cable while it runs (Shift: at the payload end), a fault injected from the
 simulator alone (CableCutKeys).
 
+Every drone's GNSS receiver is gnss.py's (px4_sitl.yaml gps.model rtk): its fix (fixed, float, 3d, none...) changes
+while the simulator runs, from `stack_sim.sh rtk <fix> [drone...]` over UDP 127.0.0.1:7513, and its error follows that
+fix's profile in gps.profiles. PX4 gets the fix, the error and the accuracy, as from a real receiver.
+
 The loop is held to real time unless --fast: in lockstep the simulator sets PX4's pace, and the onboard stacks' links
 and timeouts run on wall time. The real-time factor is printed every 2500 steps; below 1 the simulator cannot keep up.
 """
@@ -58,6 +62,7 @@ sys.path.insert(0, ASSETS)
 from castor_assets import config as C  # noqa: E402
 
 sys.path.insert(0, HERE)
+import gnss  # noqa: E402
 import rig_check as R  # noqa: E402
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -106,6 +111,10 @@ try:
     payload_link_cfg = None if args.exact_payload or args.no_payload else R.payload_link(plan)
 except (C.ConfigError, OSError) as e:
     parser.error(str(e))
+try:
+    gps_rx = R.gps_receiver(plan)  # None: Pegasus' default receiver
+except gnss.GnssConfigError as e:
+    parser.error(str(e))
 vehicle_cfg = C.load_vehicle(args.vehicle, args.vset) if args.vehicle else plan.vehicle
 if not args.no_payload and rig.cable.model != "distance":
     parser.error(f"the rig starts on the ground with slack cables, which needs cable.model=distance (config has "
@@ -147,7 +156,7 @@ from pegasus.simulator.logic.vehicles.multirotor import MultirotorConfig  # noqa
 from pegasus.simulator.params import ROBOTS  # noqa: E402
 
 import castor_px4  # noqa: E402
-from castor_multirotor import CastorMultirotor, LaggedThrustCurve  # noqa: E402
+from castor_multirotor import CastorGnss, CastorMultirotor, LaggedThrustCurve  # noqa: E402
 from payload_link import PayloadLink  # noqa: E402
 from castor_assets import usd_build as U  # noqa: E402
 from castor_assets.runtime import RigRuntime  # noqa: E402
@@ -391,7 +400,12 @@ def main():
             def update(self, dt):
                 pass  # no subscriptions (sub_control off), so nothing to spin
 
-    gps = R.gps_sensor(plan)  # None: Pegasus' default receiver
+    team_gnss = None
+    if gps_rx is not None:
+        team_gnss = gnss.TeamGnss(gps_rx["profiles"], gps_rx["start"], n, args.seed)
+        print(f"[stack_sim] GNSS: every receiver {gps_rx['start']} at {gps_rx['update_rate']:g} Hz; fixes "
+              f"{', '.join(gps_rx['profiles'])}; change with `stack_sim.sh rtk <fix> [drone...]`"
+              + ("" if team_gnss.sock else " (not in this run: the port is taken)"))
     # IMU, barometer and compass on every physics step. Pegasus' sensors default to 250 Hz and decide by summing
     # step times, so a rate equal to the physics rate can skip steps on rounding: ask for twice it.
     every_step = {"update_rate": 2.0 * PHYSICS_HZ}
@@ -399,7 +413,7 @@ def main():
     for i in range(n):
         cfg = MultirotorConfig()
         cfg.sensors = [Barometer(every_step), IMU(every_step), Magnetometer(every_step),
-                       GPS(gps if gps is not None else every_step)]
+                       GPS(every_step) if team_gnss is None else CastorGnss(team_gnss, i, gps_rx["update_rate"])]
         # backends[0] drives the rotors (Multirotor reads its input_reference): PX4 first, ground truth after
         cfg.backends = [PX4MavlinkBackend(PX4MavlinkBackendConfig({
             "vehicle_id": i, "px4_autolaunch": True, "px4_dir": PX4_DIR, "px4_vehicle_model": args.airframe,
@@ -474,6 +488,8 @@ def main():
                 rig_rt.update_visuals()
             world.step(render=render)
             steps += 1
+            if team_gnss is not None and steps % 20 == 0:
+                team_gnss.poll(world.current_time)
             ahead = world.current_time - (time.perf_counter() - wall0)
             if not args.fast and ahead > 0.002:
                 time.sleep(ahead)
@@ -489,6 +505,8 @@ def main():
             cut_keys.close()
         if robot_gt is not None:
             robot_gt.close()
+        if team_gnss is not None:
+            team_gnss.close()
     wall = time.perf_counter() - wall0
     print(f"[stack_sim] done: {world.current_time:.1f} s simulated in {wall:.1f} s wall, {steps} steps, "
           f"real-time factor {world.current_time / max(wall, 1e-9):.2f}")

@@ -370,14 +370,33 @@ components/simulation/stack_sim/stack_sim.sh lora    # the payload's LoRa link (
 `radio` runs `stack_sim/ground_link.py` in the simulation container (it needs
 pymavlink): it latches onto every PX4 SITL instance's ground-station port,
 passes their telemetry through a model of the shared radio channel as MAVLink 1,
-and replays recorded RTCM. Type `rtk float` (or `fixed`, `3d`, `none`) to force
-the GPS fix every drone reports. `lora` runs `stack_sim/payload_esp.py` in the
+and replays recorded RTCM so the dashboard's corrections take their share of the
+radio, as in the field (PX4 SITL has no receiver to give them to). `lora` runs `stack_sim/payload_esp.py` in the
 system image on the ground station's domain: it builds the payload's status
 frames from the drones' own topics, and passes the dashboard's RAPTOR switches
 and the Control page's team commands (take off, goal, land) to the team. The
 dashboard offers those team commands for the simulator only. If the dashboard
 runs on another computer, the three ports must be reachable through this
 machine's firewall.
+
+### GNSS faults
+
+Each simulated drone has its own GNSS receiver (`stack_sim/gnss.py`). Its fix can
+be changed while the simulator runs, for every drone or for the drones listed:
+
+```bash
+components/simulation/stack_sim/stack_sim.sh rtk float 2   # drone2 to RTK float
+components/simulation/stack_sim/stack_sim.sh rtk 3d        # every drone to a standalone 3D fix
+components/simulation/stack_sim/stack_sim.sh rtk fixed     # back to RTK fixed
+components/simulation/stack_sim/stack_sim.sh rtk           # each drone's fix
+```
+
+The fixes are `fixed`, `float`, `dgps`, `3d` and `none`, one profile each in
+`components/simulation/assets/config/px4_sitl.yaml` (`gps.profiles`): the fix
+type, the accuracy the receiver reports, and the error it really has. PX4 gets
+all three, so its estimator, the stacks and the dashboard react as they would to
+a real receiver. Corrections are not simulated: the command sets the fix. The
+`radio` program's `rtk` command does the same.
 
 ## Adding things
 
