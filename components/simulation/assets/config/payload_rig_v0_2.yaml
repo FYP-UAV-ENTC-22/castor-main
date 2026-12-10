@@ -1,0 +1,39 @@
+# The rig being built: payload rig v0.2, as its CAD (castor-cad) describes it. The numbers are
+# estimates from the CAD, not weighed, and the rig is not built yet. Keys not listed keep their
+# payload_rig.yaml meaning. stack_sim builds this rig (px4_sitl.yaml rig).
+#
+# This is not the rig the current policy was trained on (payload_rig_marl_s500.yaml: a lighter disc
+# with three cables 120 degrees apart); the policy is retrained for it.
+
+num_drones: 3
+vehicle: s500
+vehicle_config: s500.yaml
+
+payload:
+  # One rigid body: the frame, three cable latches, the payload latch, the electronics, the
+  # adapter and a 1 kg payload, all bolted together.
+  mass: 2.038
+  # The frame is a flat disc: two 250 mm decks, 8 ribs out to the rim, cable bars at 300.2 mm.
+  radius: 0.3002
+  height: 0.09                  # decks and ribs; the tall parts are the latches, not the disc
+  # The body origin is the CG of rig + adapter + 1 kg payload; the cable bars are 65.2 mm above it.
+  com_offset: [0.0, 0.0, 0.0]
+  inertia: null                 # not in the CAD report yet: a solid cylinder stands in for now
+  anchor_radius: 0.3002         # the cable bars
+  anchor_height: 0.0652         # above the CG
+  # The three latches are fitted to bars 0, 3 and 5 of the eight, which sit at 45 degree steps
+  # (Latch_cable0, Latch_cable3, Latch_cable5 in the CAD). So the cables are 135, 90 and
+  # 135 degrees apart, NOT 120. Changing that means re-spacing the bars in castor-cad.
+  anchor_angles_deg: [0.0, 135.0, 225.0]
+
+formation:
+  cable_angle_deg: 28.65        # the angle training starts from, kept so the comparison is fair
+  drone_yaw: outward
+  min_rotor_clearance: 0.10
+
+mount:
+  height: 0.163                 # the rod between the landing gear's feet, level with the skids
+
+cable:
+  model: distance
+  length: 3.0                   # as the S500 task was trained; the real rope is not cut yet

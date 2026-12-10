@@ -5,8 +5,12 @@ Isaac Sim's Python (stack_sim_pegasus.py) alike.
     python3 components/simulation/stack_sim/rig_check.py [--model NAME/VERSION|DIR] [--rig FILE] [--shell]
 
 Sources of truth:
+  - the rig: --rig for one run, else px4_sitl.yaml's `rig` (the rig the simulator builds, payload rig v0.2 since
+    2026-12-10), else the rig the model was trained on;
   - the model package (models/<name>/<version>/model.yaml) names the rig it was trained on (rig.config); its other rig
-    numbers are checked against that file and a mismatch is an error, because the onboard runner flies with them;
+    numbers are checked against the rig file. On the training rig a mismatch is an error, because the onboard runner
+    flies with the model's numbers. On another rig the mismatches are warnings (UNTRAINED RIG): the policy is
+    retrained for a new rig, and until then it flies it with its training rig's numbers;
   - components/simulation/assets/config: the rig file, its vehicle file, px4_sitl.yaml for PX4's SIL settings and the
     world's datum, and payload_link.yaml for the payload pose the drones are given;
   - take-off height: the height above home where the cables go taut (from the rig geometry) minus px4_sitl.yaml's
@@ -73,6 +77,12 @@ class RigPlan:
     datum: tuple | None = None  # latitude, longitude [deg], altitude [m] of the simulated world's origin
     mismatches: list = field(default_factory=list)
     notes: list = field(default_factory=list)
+    untrained: bool = False     # the rig is not the model's training rig: mismatches are warnings, retrain for it
+
+    @property
+    def refused(self) -> bool:
+        """True when the run must stop: the model's own training rig disagrees with the model."""
+        return bool(self.mismatches) and not self.untrained
 
 
 def _close(a, b, tol):
@@ -85,12 +95,17 @@ def plan(model: str | None = None, rig_override: str | None = None, rig_override
     with open(os.path.join(model_dir, "model.yaml")) as f:
         manifest = yaml.safe_load(f) or {}
     mrig = manifest.get("rig") or {}
-    rig_file = rig_override or mrig.get("config")
+    sitl = C.load_yaml(PX4_SITL)
+    # --rig for one run, else the simulator's rig (px4_sitl.yaml rig), else the rig the model was trained on.
+    rig_file = rig_override or sitl.get("rig") or mrig.get("config")
     if not rig_file:
         raise RigError(f"{model_id}: model.yaml names no rig (rig.config) and no --rig was given")
+    # Another rig than the training one: its numbers differ from the model's on purpose (the policy is retrained for
+    # it), so they are warnings. The training rig itself disagreeing with the model is still an error: then the
+    # asset file changed after training, and the onboard runner would fly with numbers that are not the rig's.
+    untrained = bool(mrig.get("config")) and os.path.basename(rig_file) != mrig["config"]
     rig = C.load_rig(rig_file, list(rig_overrides))
     vehicle = C.load_vehicle(rig.vehicle_config, list(vehicle_overrides))
-    sitl = C.load_yaml(PX4_SITL)
     if rig.vehicle != "s500":
         raise RigError(f"{rig_file}: vehicle {rig.vehicle!r}; stack_sim derives PX4 and the take-off from the S500 "
                        f"vehicle file only")
@@ -103,8 +118,8 @@ def plan(model: str | None = None, rig_override: str | None = None, rig_override
     yaw_deg = [math.degrees(y) for y in layout.drone_yaw]
 
     mismatches = []
-    if mrig.get("config") and rig_override and os.path.basename(rig_override) != mrig["config"]:
-        mismatches.append(f"rig file {rig_override}, but the model was trained on {mrig['config']}")
+    if untrained:
+        mismatches.append(f"rig file {rig_file}, but the model was trained on {mrig['config']}")
     checks = [
         ("cable_length", [mrig.get("cable_length")], [rig.cable.length], TOLERANCE_M),
         ("payload_height", [mrig.get("payload_height")], [rig.payload.height], TOLERANCE_M),
@@ -148,7 +163,7 @@ def plan(model: str | None = None, rig_override: str | None = None, rig_override
         except (KeyError, TypeError, ValueError) as e:
             raise RigError(f"{PX4_SITL}: datum needs latitude, longitude and altitude ({e})") from e
     return RigPlan(model_id, model_dir, rig_file, rig, vehicle, sitl, [float(x) for x in mount], anchors, yaw_deg, home,
-                   taut, floor, config, height, datum, mismatches, notes)
+                   taut, floor, config, height, datum, mismatches, notes, untrained)
 
 
 def px4_parameters(p: RigPlan, build: str, physics_hz: float, drone_mass: float | None = None,
@@ -195,7 +210,7 @@ def gps_sensor(p: RigPlan) -> dict | None:
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--model", default=None, help="<name>/<version> under models/ or a package dir; default DEFAULT")
-    ap.add_argument("--rig", default=None, help="another rig file (must match the model's rig)")
+    ap.add_argument("--rig", default=None, help="another rig file; default px4_sitl.yaml's rig, else the model's")
     ap.add_argument("--takeoff-height", type=float, default=None, help="instead of the model's rig.takeoff_height")
     ap.add_argument("--shell", action="store_true", help="KEY=value lines for a shell; notes go to stderr")
     a = ap.parse_args()
@@ -210,12 +225,15 @@ def main():
     for n in p.notes:
         print(f"  {n}", file=out)
     for m in p.mismatches:
-        print(f"  MISMATCH {m}", file=out)
+        print(f"  {'UNTRAINED RIG' if p.untrained else 'MISMATCH'} {m}", file=out)
     if a.shell:
         print(f"MODEL_ID={p.model_id}\nMODEL_DIR={p.model_dir}\nRIG={p.rig_file}\nDRONES={p.rig.num_drones}\n"
               f"TAKEOFF_HEIGHT={p.takeoff_height:.2f}\nTAUT_HEIGHT={p.taut_height:.2f}\n"
               f"DATUM={','.join(repr(x) for x in p.datum) if p.datum else ''}")
-    if p.mismatches:
+    if p.untrained:
+        print(f"rig_check: WARNING: {p.model_id} was not trained on {p.rig_file}; it flies it with its training rig's "
+              f"numbers until it is retrained for this rig", file=sys.stderr)
+    elif p.mismatches:
         print("rig_check: the rig in the assets is not the rig this model was trained on (see MISMATCH)",
               file=sys.stderr)
         sys.exit(3)

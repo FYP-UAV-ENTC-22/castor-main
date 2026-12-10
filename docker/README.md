@@ -254,13 +254,18 @@ make sim-pegasus-ros2 HEADLESS=1 DURATION=120            # or headless; PX4_BUIL
 components/simulation/stack_sim/stack_sim.sh status | down
 ```
 
-Everything follows the model package and the assets: the model
-(`models/DEFAULT` unless `--model` / `MODEL=`) names the rig it was trained on
-(`model.yaml` `rig.config`), and both `stack_sim.sh` and the simulator load that
-rig and its vehicle file from `components/simulation/assets/config`
-(`stack_sim/rig_check.py`). The model's other rig numbers (cable length, tie
-point, anchors, headings) are checked against the asset, and a mismatch stops
-the run: the onboard runner flies with the model's numbers. The number of drones
+Everything follows the model package and the assets. The rig is the one named
+by `rig` in `assets/config/px4_sitl.yaml` (the payload rig being built), or,
+without that key, the rig the model (`models/DEFAULT` unless `--model` /
+`MODEL=`) was trained on (`model.yaml` `rig.config`). Both `stack_sim.sh` and the
+simulator load that rig and its vehicle file from
+`components/simulation/assets/config` (`stack_sim/rig_check.py`); `--rig` /
+`RIG=` pick another one for a run. The model's rig numbers (cable length, tie
+point, anchors, headings) are checked against the rig. On the model's own
+training rig a mismatch stops the run: the onboard runner flies with the
+model's numbers. On another rig the differences are printed as `UNTRAINED RIG`
+warnings and the run goes on: the policy flies with its training rig's numbers
+until it is retrained for the new rig. The number of drones
 is the rig's. PX4's SITL settings are `assets/config/px4_sitl.yaml` plus what the
 vehicle file decides (rotor positions and yaw moments, hover throttle).
 
@@ -349,6 +354,30 @@ permanent for the run, and nothing in the stacks detects it.
 
 `components/simulation/tests/pegasus_ros2.py` is the bare plumbing check that
 target used to run: S500s publishing Pegasus' ROS topics, no PX4, no rig.
+
+### The dashboard on a simulated team
+
+castor-dashboard can fly the simulated team in place of the real one. Its
+Real/Simulator selector, set to Simulator with this machine's address, opens
+three TCP ports here instead of the USB radios. Start them, each in its own
+terminal, once `stack_sim.sh up` and the simulator run:
+
+```bash
+components/simulation/stack_sim/stack_sim.sh radio   # base radio (7510) and base station RTCM (7512)
+components/simulation/stack_sim/stack_sim.sh lora    # the payload's LoRa link (7511)
+```
+
+`radio` runs `stack_sim/ground_link.py` in the simulation container (it needs
+pymavlink): it latches onto every PX4 SITL instance's ground-station port,
+passes their telemetry through a model of the shared radio channel as MAVLink 1,
+and replays recorded RTCM. Type `rtk float` (or `fixed`, `3d`, `none`) to force
+the GPS fix every drone reports. `lora` runs `stack_sim/payload_esp.py` in the
+system image on the ground station's domain: it builds the payload's status
+frames from the drones' own topics, and passes the dashboard's RAPTOR switches
+and the Control page's team commands (take off, goal, land) to the team. The
+dashboard offers those team commands for the simulator only. If the dashboard
+runs on another computer, the three ports must be reachable through this
+machine's firewall.
 
 ## Adding things
 

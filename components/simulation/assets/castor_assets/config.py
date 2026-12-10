@@ -138,6 +138,10 @@ class PayloadCfg:
     anchor_radius: Optional[float] = None
     anchor_height: Optional[float] = None
     angle_offset_deg: float = 0.0
+    # Where each cable attaches, in degrees around the payload axis, one per drone. null = equal
+    # spacing from angle_offset_deg, which is what training uses. The real rig v0.2 needs this:
+    # its cable bars sit at 45 degree steps, so three latches cannot be 120 degrees apart.
+    anchor_angles_deg: Optional[list] = None
 
 
 @dataclass
@@ -327,6 +331,13 @@ def validate_rig(r: RigCfg):
         _positive(f"payload.{name}", getattr(r.payload, name))
     if r.payload.anchor_radius is not None and not 0 <= r.payload.anchor_radius <= r.payload.radius + 1e-9:
         raise ConfigError("payload.anchor_radius must be between 0 and payload.radius")
+    if r.payload.anchor_angles_deg is not None:
+        if len(r.payload.anchor_angles_deg) != r.num_drones:
+            raise ConfigError(
+                f"payload.anchor_angles_deg has {len(r.payload.anchor_angles_deg)} angles for "
+                f"{r.num_drones} drones: give one angle per drone, or null for equal spacing")
+        if not all(isinstance(a, (int, float)) for a in r.payload.anchor_angles_deg):
+            raise ConfigError("payload.anchor_angles_deg must be numbers, in degrees")
     if r.payload.inertia is not None and (len(r.payload.inertia) != 3 or min(r.payload.inertia) <= 0):
         raise ConfigError("payload.inertia must be three positive numbers [ixx, iyy, izz]")
     f = r.formation

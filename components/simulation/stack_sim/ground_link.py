@@ -18,14 +18,16 @@ It stands in for two pieces of hardware at once:
                 GPS_RAW_INT.fix_type on its way through.
 
 Not here: the payload's LoRa status frames. On the aircraft those come from the ESP32-S3, which
-reads each drone's `localization/payload_link`, so the honest source is that topic over ROS; this
-program has no ROS dependency on purpose.
+reads each drone's `localization/payload_link`, so the honest source is that topic over ROS.
+`payload_esp.py` beside this file does that half; the split matches the hardware, and keeps this
+program runnable with nothing but PX4 SITL up.
 
 Run it on the machine the simulator runs on, after `stack_sim.sh up` and the simulator, then press
-Connect in the dashboard with Setup -> Simulator -> Simulator chosen and its address set here.
+Connect in the dashboard with Setup -> Simulator -> Simulator chosen and its address set here. It
+needs pymavlink, which Isaac's Python in the simulation container has:
 
-    ./ground_link.py --drones 3
-    ./ground_link.py --drones 3 --bind 0.0.0.0 --loss 0.05
+    components/simulation/stack_sim/stack_sim.sh radio
+    components/simulation/stack_sim/stack_sim.sh radio --loss 0.05
 
 Commands on its own input, one per line:
 
@@ -43,12 +45,13 @@ import os
 import random
 import select
 import socket
-import struct
 import sys
 import threading
 import time
 
 from pymavlink.dialects.v20 import common as mav
+
+from mock_link import Served
 
 SLOTS = 5                   # the radio gives a slot to this many nodes, whether they are there or not
 CYCLE = 0.35                # s for one round of slots
@@ -62,81 +65,12 @@ def say(*a):
     print(f"[ground_link] {' '.join(str(x) for x in a)}", flush=True)
 
 
-class Served:
-    """A TCP port the dashboard opens. One client at a time: a new one replaces the old, because
-    pressing Connect again must not leave a dead reader holding the port."""
-
-    def __init__(self, bind, port, name):
-        self.name, self.lock = name, threading.Lock()
-        self.sock, self.peer = None, ""
-        self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.srv.bind((bind, port))
-        self.srv.listen(1)
-        threading.Thread(target=self._accept, daemon=True).start()
-
-    def _accept(self):
-        while True:
-            try:
-                s, a = self.srv.accept()
-            except OSError:
-                return
-            s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            with self.lock:
-                old, self.sock, self.peer = self.sock, s, f"{a[0]}:{a[1]}"
-            if old is not None:
-                try:
-                    old.close()
-                except OSError:
-                    pass
-            say(f"{self.name}: {self.peer} connected")
-
-    def drop(self, s):
-        with self.lock:
-            if self.sock is s:
-                self.sock, self.peer = None, ""
-        try:
-            s.close()
-        except OSError:
-            pass
-        say(f"{self.name}: client gone")
-
-    def send(self, b):
-        with self.lock:
-            s = self.sock
-        if s is None:
-            return False
-        try:
-            s.sendall(b)
-            return True
-        except OSError:
-            self.drop(s)
-            return False
-
-    def recv(self, n=4096):
-        """What the client sent, or b"". b"" also means there is no client."""
-        with self.lock:
-            s = self.sock
-        if s is None:
-            return b""
-        try:
-            if not select.select([s], [], [], 0)[0]:
-                return b""
-            d = s.recv(n)
-        except OSError:
-            self.drop(s)
-            return b""
-        if not d:
-            self.drop(s)
-        return d
-
-
 class Radio:
     """The multipoint pair: PX4 instances on UDP, the dashboard on TCP, an airtime model between."""
 
     def __init__(self, args):
         self.a = args
-        self.port = Served(args.bind, args.radio_port, "radio")
+        self.port = Served(args.bind, args.radio_port, "radio", say)
         self.up = collections.deque()                   # dashboard -> drones, whole MAVLink 1 messages
         self.q = [collections.deque() for _ in range(args.drones)]      # per drone, waiting to go down
         self.held = [0] * args.drones
@@ -152,7 +86,11 @@ class Radio:
             u.setblocking(False)
             self.s.append(u)
         self.out = mav.MAVLink(None, srcSystem=255, srcComponent=190)    # for our own latch heartbeats
-        self.down = mav.MAVLink(None, srcSystem=1, srcComponent=1)       # for re-packing as MAVLink 1
+        # Re-packing as MAVLink 1. pymavlink takes the header's system, component and sequence number
+        # from the packer, so as_mavlink1() sets them from each message: a real radio passes PX4's
+        # frame through, and the dashboard tells the drones apart, and counts losses, by them.
+        self.down = mav.MAVLink(None)
+        self.radio_seq = 0                              # our own RADIO_STATUS frames, as the SiK radio (51/68)
         self.parse = mav.MAVLink(None)
         self.parse.robust_parsing = True
         threading.Thread(target=self.from_dashboard, daemon=True).start()
@@ -192,15 +130,18 @@ class Radio:
                     continue
                 self.up.append(b)
 
-    def as_mavlink1(self, m):
+    def as_mavlink1(self, m, src=None):
         """A message from PX4 as the radio would carry it: MAVLink 1, or nothing when it cannot be.
+        Its own system, component and sequence number, unless src = (system, component, seq).
         This is also where a forced GPS fix type is applied, to test the dashboard's RTK warnings."""
         if m.get_msgId() > 255:
             return None
         if self.fix is not None and m.get_type() == "GPS_RAW_INT":
             m.fix_type = self.fix
+        d = self.down
+        d.srcSystem, d.srcComponent, d.seq = src or (m.get_srcSystem(), m.get_srcComponent(), m.get_seq())
         try:
-            return m.pack(self.down, force_mavlink1=True)
+            return m.pack(d, force_mavlink1=True)
         except Exception:               # noqa: BLE001 - a field a v1 frame has no room for
             return None
 
@@ -209,7 +150,6 @@ class Radio:
         last, parsers = 0.0, [mav.MAVLink(None) for _ in range(self.a.drones)]
         for p in parsers:
             p.robust_parsing = True
-        status = mav.MAVLink(None, srcSystem=51, srcComponent=68)
         while True:
             up_credit = min(up_credit + self.a.up * cyc, self.a.up * cyc * 2)
             while self.up and up_credit >= len(self.up[0]):
@@ -254,7 +194,8 @@ class Radio:
                 for i in range(self.a.drones):
                     free = max(0, 100 - self.held[i] * 100 // BUFFER)
                     r = mav.MAVLink_radio_status_message(198, 190, free, 35, 40, 0, 0)
-                    b = self.as_mavlink1(r)
+                    b = self.as_mavlink1(r, (51, 68, self.radio_seq))      # SiK's own ids
+                    self.radio_seq = (self.radio_seq + 1) % 256
                     if b and self.port.send(b):
                         self.sent += 1
 
@@ -263,7 +204,7 @@ class Base:
     """The RTK base station: recorded RTCM over TCP, one packet per second as a receiver sends it."""
 
     def __init__(self, args):
-        self.port = Served(args.bind, args.rtcm_port, "corrections")
+        self.port = Served(args.bind, args.rtcm_port, "corrections", say)
         self.a, self.n = args, 0
         try:
             with open(args.rtcm) as f:
