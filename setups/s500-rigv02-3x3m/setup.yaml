@@ -1,0 +1,18 @@
+# One CASTOR setup: every number of one configuration, and the policies trained for it. See setups/README.md.
+schema: 1
+name: s500-rigv02-3x3m
+status: planned
+description: >-
+  Three S500s carrying the FreeCAD payload rig v0.2 (latches on ribs 0, 3 and 5: 0, 135 and 225 degrees) on
+  3 m cables. No policy yet: castor-training trains the first one.
+team:
+  drones: 3
+  ids: [1, 2, 3]
+  payload_fc_id: 9
+airframe: s500.yaml                       # components/simulation/assets/config
+rig:
+  config: payload_rig_v0_2.yaml           # components/simulation/assets/config; later rig/physics.yaml from castor-cad
+  latch_points: [0, 3, 5]                 # castor-cad ribs, every 45 degrees
+training:
+  task: Isaac-castor-s500-px4-payload-decentralized-hovering-v0
+  repo: FYP-UAV-ENTC-22/castor-training

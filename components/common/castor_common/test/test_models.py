@@ -1,6 +1,3 @@
-import hashlib
-import os
-
 import pytest
 import yaml
 
@@ -20,31 +17,17 @@ MANIFEST = {
             "anchors_local": [[0.5, 0, 0.015], [-0.25, 0.433, 0.015], [-0.25, -0.433, 0.015]]},
 }
 
-REPO_MODELS = os.path.normpath(os.path.join(os.path.dirname(__file__), "../../../../models"))
 
-
-def package(root, model_id="demo/v2", manifest=MANIFEST):
-    path = root / model_id
+def package(root, name="demo/v2", manifest=MANIFEST):
+    path = root / name
     path.mkdir(parents=True)
     (path / "model.yaml").write_text(yaml.safe_dump(manifest))
     return path
 
 
-def test_default_comes_from_the_first_root_that_has_one(tmp_path):
-    mounted, baked = tmp_path / "mounted", tmp_path / "baked"
-    package(baked)
-    (baked / "DEFAULT").write_text("demo/v2\n")
-    mounted.mkdir()
-    m = models.find(roots=(str(mounted), str(baked)))
-    assert m.id == "demo/v2" and m.path == str(baked / "demo/v2")
-
-    package(mounted)
-    assert models.find(roots=(str(mounted), str(baked))).path == str(mounted / "demo/v2")
-
-
 def test_runner_parameters_pick_the_slot_and_flight_settings(tmp_path):
-    package(tmp_path)
-    m = models.find("demo/v2", roots=(str(tmp_path),))
+    m = models.load(str(package(tmp_path)))
+    assert m.id == "demo/v2"
     p = m.runner_parameters(team_size=3, team_index=1)
     assert p["model_path"] == str(tmp_path / "demo/v2/policy_falcon2.onnx")
     assert p["obs_frame_base"] == 42 and p["history"] == 3 and p["rate_hz"] == 50.0
@@ -58,45 +41,17 @@ def test_runner_parameters_pick_the_slot_and_flight_settings(tmp_path):
 
 
 def test_team_mismatches_are_refused(tmp_path):
-    package(tmp_path)
-    m = models.find("demo/v2", roots=(str(tmp_path),))
+    m = models.load(str(package(tmp_path)), "demo/v2")
     with pytest.raises(models.ModelError, match="trained for 3 drones"):
         m.runner_parameters(team_size=4, team_index=0)
     with pytest.raises(models.ModelError, match="slot 3"):
         m.slot_file(3)
 
 
-def test_missing_models_say_where_they_looked(tmp_path):
-    with pytest.raises(models.ModelError, match="no DEFAULT"):
-        models.find(roots=(str(tmp_path),))
-    with pytest.raises(models.ModelError, match="not found"):
-        models.find("other/v1", roots=(str(tmp_path),))
+def test_a_broken_manifest_says_what_is_missing(tmp_path):
+    with pytest.raises(models.ModelError, match="no manifest"):
+        models.load(str(tmp_path / "nothing"))
     bad = dict(MANIFEST)
     del bad["flight"]
-    package(tmp_path, "bad/v1", bad)
     with pytest.raises(models.ModelError, match="'flight'"):
-        models.find("bad/v1", roots=(str(tmp_path),))
-
-
-def repo_packages():
-    if not os.path.isdir(REPO_MODELS):
-        return []
-    return sorted(f"{name}/{version}" for name in os.listdir(REPO_MODELS)
-                  if os.path.isdir(os.path.join(REPO_MODELS, name))
-                  for version in os.listdir(os.path.join(REPO_MODELS, name))
-                  if os.path.isfile(os.path.join(REPO_MODELS, name, version, "model.yaml")))
-
-
-@pytest.mark.skipif(not os.path.isdir(REPO_MODELS), reason="the repo's models/ is not next to this checkout")
-def test_repo_default_model_exists():
-    assert models.find(roots=(REPO_MODELS,)).id in repo_packages()
-
-
-@pytest.mark.parametrize("model_id", repo_packages())
-def test_repo_model_is_complete(model_id):
-    m = models.find(model_id, roots=(REPO_MODELS,))
-    team = m.manifest["policy"]["team_size"]
-    for i in range(team):
-        p = m.runner_parameters(team_size=team, team_index=i)
-        with open(p["model_path"], "rb") as f:
-            assert hashlib.sha256(f.read()).hexdigest() == m.manifest["policy"]["slots"][i]["sha256"]
+        models.load(str(package(tmp_path, "bad/v1", bad)))

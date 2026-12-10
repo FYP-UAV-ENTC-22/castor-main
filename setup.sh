@@ -103,6 +103,16 @@ fi
 warn "$(git -C "$ROOT" submodule status | wc -l) submodules checked out"
 [ "$RECURSIVE" -eq 1 ] || warn "nested submodules skipped; pass --recursive if you need PX4 firmware builds"
 
+# The policy files in setups/ (ONNX, traces) are Git LFS objects. Without git-lfs a clone holds
+# small pointer files in their place; castor-setup check and the planning image build refuse them.
+say "Fetching the policy files (Git LFS)"
+if git lfs version >/dev/null 2>&1; then
+    git -C "$ROOT" lfs install --local >/dev/null
+    git -C "$ROOT" lfs pull
+else
+    warn "git-lfs is not installed, so setups/**/*.onnx are pointers. sudo apt install git-lfs, then rerun."
+fi
+
 # ------------------------------------------------------- 3. leftovers of the old layout
 
 # Things an older clone still carries. Reported, never deleted: they may hold

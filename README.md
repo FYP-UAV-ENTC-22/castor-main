@@ -57,6 +57,7 @@ at the top.
 castor-main/
 ├── setup.sh                  one-command workspace setup
 ├── env/env.sh                Isaac for this shell: the simulation container, else the native `castor` env
+├── setups/                   one folder per team configuration and its trained policies (setups/README.md)
 ├── components/
 │   ├── vehicle/              flight controller and sensor interfacing
 │   │   ├── PX4-Autopilot/    (fork) flight firmware; the RAPTOR neural-policy module

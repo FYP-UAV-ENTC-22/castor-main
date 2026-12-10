@@ -126,11 +126,11 @@ sim-train-smoke: sim-up
 	$(SIM_COMPOSE) exec -w /home/ws/$(MARL_DIR) simulation /isaac-sim/python.sh scripts/skrl/train.py \
 	  --task=Isaac-flycrane-payload-decentralized-hovering-v0 --headless --num_envs=8 --max_iterations=3 --seed=42 --algorithm=MAPPO; \
 	  s=$$?; $(MAKE) --no-print-directory sim-own; exit $$s
-# stack_sim's simulator: px4_sitl.yaml's rig (else the rig MODEL=<name>/<version> was trained on, default
-# models/DEFAULT) on the ground, one disarmed PX4 SITL per drone, until the window closes.
-# PX4 i waits for robot i+1's stack (components/simulation/stack_sim/stack_sim.sh up, with the same model).
+# stack_sim's simulator: px4_sitl.yaml's rig (else the rig POLICY=<setup>[/<policy>] was trained on, default the
+# ACTIVE policy of setups/ACTIVE) on the ground, one disarmed PX4 SITL per drone, until the window closes.
+# PX4 i waits for robot i+1's stack (components/simulation/stack_sim/stack_sim.sh up, with the same policy).
 # Ground truth on sim/* and, with /clock, in each robot's domain.
-# Options: MODEL=, RIG=<file> (default: px4_sitl.yaml's rig, payload rig v0.2; a rig the model was not trained on
+# Options: POLICY= (MODEL= still works), RIG=<file> (default: px4_sitl.yaml's rig, payload rig v0.2; a rig the policy was not trained on
 # flies with a warning), HEADLESS=1, DURATION=s, PX4_BUILD=px4_sitl_default (default:
 # the RAPTOR build), RENDER_EVERY=N (GUI: draw every Nth step, so rendering does not starve the stacks' policy loop
 # below its trained rate; try 10-20 if the payload will not lift with the window open), SIM_CPUS=<list> (taskset:
@@ -139,7 +139,7 @@ sim-train-smoke: sim-up
 sim-pegasus-ros2: sim-up
 	@[ -n "$(HEADLESS)" ] || { command -v xhost >/dev/null && xhost +local: >/dev/null || echo "xhost not found; the GUI may not be allowed on the display"; }
 	$(SIM_EXEC) $(if $(SIM_CPUS),taskset -c $(SIM_CPUS)) /isaac-sim/python.sh components/simulation/stack_sim/stack_sim_pegasus.py --duration $(or $(DURATION),0) \
-	  $(if $(MODEL),--model $(MODEL)) $(if $(RIG),--rig $(RIG)) $(if $(HEADLESS),--headless) \
+	  $(if $(or $(POLICY),$(MODEL)),--policy $(or $(POLICY),$(MODEL))) $(if $(RIG),--rig $(RIG)) $(if $(HEADLESS),--headless) \
 	  $(if $(RENDER_EVERY),--render-every $(RENDER_EVERY)) \
 	  $(if $(PX4_BUILD),--build $(PX4_BUILD)); \
 	  s=$$?; $(MAKE) --no-print-directory sim-own; exit $$s

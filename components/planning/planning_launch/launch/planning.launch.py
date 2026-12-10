@@ -1,13 +1,16 @@
 """Planning component: the onboard flycrane policy runner.
 
 The team slot (and so the one-hot agent id) comes from robot.yaml's
-team.size / team.index. The policy is a model package (models/README.md):
-`model:=<name>/<version>`, else the DEFAULT of /var/lib/castor/models (mounted,
-see docker/docker-compose.prod.yml), else the DEFAULT baked into the image at
-/opt/castor/models. Its manifest sets the runner's slot file, rate, observation
-width and flight settings. `model_path:=<file>.onnx` flies a bare model with the
-runner's built-in defaults instead. Without any model the runner still starts
-and reports model_loaded=false on <ns>/planning/status.
+team.size / team.index. The policy comes from this host's setup
+(setups/README.md): /var/lib/castor/setup when it holds a setup.yaml
+(mounted, see docker/docker-compose.prod.yml; stack_sim mounts the chosen
+setup there), else the one baked into the image at /opt/castor/setup.
+`policy:=<id>` flies another policy of that setup, `policy:=<dir>` a package
+directory; empty = the setup's policies/ACTIVE. The policy's model.yaml sets
+the runner's slot file, rate, observation width and flight settings, and the
+setup's `runner:` settings go on top. `model_path:=<file>.onnx` flies a bare
+model with the runner's built-in defaults instead. Without any policy the
+runner still starts and reports model_loaded=false on <ns>/planning/status.
 
 It flies only when the system layer enables it on <ns>/planning/command, and
 then publishes <ns>/vehicle/setpoint. Its own state is PX4's estimate in the
@@ -25,10 +28,8 @@ from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-from castor_common import models
+from castor_common import models, setups
 from castor_common.launch_helpers import RESPAWN_DELAY_S, component_group, robot
-
-LEGACY_MODEL = os.path.join(models.MOUNTED, "policy.onnx")
 
 
 def runner(context):
@@ -48,19 +49,29 @@ def runner(context):
     }
     actions = []
     bare = arg("model_path")
-    if not bare and not arg("model") and os.path.isfile(LEGACY_MODEL) and not models.default_id((models.MOUNTED,)):
-        bare = LEGACY_MODEL  # mounted the old way, without a manifest: it still wins over the baked default
+    policy = arg("policy")
     if bare:
         params["model_path"] = bare
         actions.append(LogInfo(msg=f"planning: bare model {bare}, runner defaults"))
-    else:
+    elif policy and os.path.isabs(policy):
         try:
-            model = models.find(arg("model") or None)
+            model = models.load(policy)
             params.update(model.runner_parameters(cfg.team_size, cfg.team_index))
-            actions.append(LogInfo(msg=f"planning: model {model.id} from {model.path}, slot {cfg.team_index}"))
+            actions.append(LogInfo(msg=f"planning: policy package {model.path}, slot {cfg.team_index}"))
         except models.ModelError as e:
             params["model_path"] = ""
-            actions.append(LogInfo(msg=f"planning: NO MODEL: {e}"))
+            actions.append(LogInfo(msg=f"planning: NO POLICY: {e}"))
+    else:
+        try:
+            setup = setups.find()
+            params.update(setup.runner_parameters(cfg.team_size, cfg.team_index, policy or None))
+            ids = setup.data["team"]["ids"]
+            note = "" if cfg.robot_id in ids else f" (WARNING: robot id {cfg.robot_id} is not in the setup's ids {ids})"
+            actions.append(LogInfo(msg=f"planning: setup {setup.name} at {setup.path}, policy {params['model_id']}, "
+                                       f"slot {cfg.team_index}{note}"))
+        except (setups.SetupError, models.ModelError) as e:
+            params["model_path"] = ""
+            actions.append(LogInfo(msg=f"planning: NO POLICY: {e}"))
     if arg("rate_hz"):
         params["rate_hz"] = float(arg("rate_hz"))
     actions.append(Node(
@@ -78,8 +89,8 @@ def runner(context):
 def generate_launch_description():
     cfg = robot()
     return LaunchDescription([
-        DeclareLaunchArgument("model", default_value="", description="<name>/<version> or a package directory; "
-                              "empty = DEFAULT of the mounted, then the baked models"),
+        DeclareLaunchArgument("policy", default_value="", description="a policy id of this host's setup, or a package "
+                              "directory; empty = the setup's policies/ACTIVE"),
         DeclareLaunchArgument("model_path", default_value="", description="a bare .onnx instead of a package"),
         DeclareLaunchArgument("rate_hz", default_value="", description="override the model's training rate"),
         DeclareLaunchArgument("own_state", default_value="localization",

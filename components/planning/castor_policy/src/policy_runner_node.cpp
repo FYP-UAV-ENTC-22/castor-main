@@ -96,9 +96,9 @@ public:
     team_size_ = static_cast<int>(declare_parameter<int64_t>("team_size", 0));
     team_index_ = static_cast<int>(declare_parameter<int64_t>("team_index", -1));
     const auto ns = declare_parameter<std::string>("robot_namespace", "");
-    // The launch file resolves a model package (models/README.md) into these parameters.
+    // The launch file resolves the setup's policy package (setups/README.md) into these parameters.
     model_id_ = declare_parameter<std::string>("model_id", "");
-    model_path_ = declare_parameter<std::string>("model_path", "/var/lib/castor/models/policy.onnx");
+    model_path_ = declare_parameter<std::string>("model_path", "");
     rate_hz_ = declare_parameter<double>("rate_hz", 50.0);  // raptor_v1.1 trains the policy at 50 Hz
     step_trigger_ = declare_parameter<std::string>("step_trigger", "timer");
     if (step_trigger_ != "timer" && step_trigger_ != "payload") {

@@ -1,4 +1,4 @@
-"""Check a policy model package (models/<name>/<version>) against the trace recorded in the training environment.
+"""Check a policy package (setups/<setup>/policies/<id>) against the trace recorded in the training environment.
 
 It rebuilds, in NumPy, what the training task does around the network (the reference for the onboard C++ runner in
 castor_policy), replays the package's policy_trace.npz through it and compares every stage:
@@ -19,8 +19,9 @@ that describes other settings than the ones the policy was trained with.
 The trace comes from scripts/tools/capture_policy_trace.py in the MARL repo. Run in the castor conda env (numpy,
 pyyaml, onnxruntime); exits 1 on a mismatch:
 
-    python components/planning/tools/check_model.py                       # the package models/DEFAULT names
-    python components/planning/tools/check_model.py models/<name>/<version>
+    python components/planning/tools/check_model.py                       # the ACTIVE policy of setups/ACTIVE
+    python components/planning/tools/check_model.py s500-disc-3m/v4       # <setup>[/<policy>]
+    python components/planning/tools/check_model.py setups/s500-disc-3m/policies/v4
 """
 
 import argparse
@@ -32,8 +33,10 @@ import sys
 import numpy as np
 import yaml
 
-MODELS_ROOT = os.environ.get("CASTOR_MODELS_ROOT") or os.path.normpath(
-    os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../models"))
+CASTOR_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../.."))
+SETUPS_ROOT = os.environ.get("CASTOR_SETUPS") or os.path.join(CASTOR_ROOT, "setups")
+sys.path.insert(0, os.path.join(CASTOR_ROOT, "components", "common", "castor_common"))
+from castor_common import setups as S  # noqa: E402
 
 # What the trace's meta falls back to when it does not record them (the Falcon task's training settings).
 STEP_SCALE = 0.05  # m per policy step at unit action (setpoint_step_scale)
@@ -195,11 +198,15 @@ def check(model_dir, trace_path):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("model", nargs="?", default=None, help="model package directory; default: models/DEFAULT's")
+    parser.add_argument("model", nargs="?", default=None,
+                        help="a package directory or <setup>[/<policy>]; default: the ACTIVE policy of setups/ACTIVE")
     parser.add_argument("--trace", default=None, help="default: the package's policy_trace.npz")
     args = parser.parse_args()
-    if args.model is None:
-        with open(os.path.join(MODELS_ROOT, "DEFAULT")) as f:
-            args.model = os.path.join(MODELS_ROOT, f.read().strip())
+    if args.model is None or not os.path.isdir(args.model):
+        try:
+            setup, pid = S.resolve(args.model, SETUPS_ROOT)
+            args.model = setup.policy(pid).path
+        except S.SetupError as e:
+            sys.exit(f"check_model: {e}")
     print(args.model)
     sys.exit(0 if check(args.model, args.trace or os.path.join(args.model, "policy_trace.npz")) else 1)

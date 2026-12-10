@@ -1,0 +1,17 @@
+# One CASTOR setup: every number of one configuration, and the policies trained for it. See setups/README.md.
+schema: 1
+name: falcon-disc-2m
+status: legacy
+description: >-
+  The first CASTOR policy: trained with the paper's Falcon drones carrying a 0.5 m disc on 2 m cables
+  (castor_hover_falcon v1 in the old models/ folder). stack_sim flies it on S500s.
+team:
+  drones: 3
+  ids: [1, 2, 3]
+  payload_fc_id: 9
+airframe: s500.yaml                       # the airframe stack_sim flies it on
+rig:
+  config: payload_rig_marl.yaml           # components/simulation/assets/config
+training:
+  task: Isaac-castor-payload-decentralized-hovering-v0
+  repo: FYP-UAV-ENTC-22/MARL_cooperative_aerial_manipulation_ext
