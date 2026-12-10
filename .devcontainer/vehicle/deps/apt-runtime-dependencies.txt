@@ -1,7 +1,2 @@
 # Non-ROS runtime packages for vehicle-final. ROS exec dependencies are resolved
 # from package.xml automatically; list only what rosdep can't express.
-
-# UWB board flashing (tools/flash_uwb.sh)
-openocd
-stlink-tools
-dfu-util

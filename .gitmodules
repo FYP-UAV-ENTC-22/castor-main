@@ -1,6 +1,3 @@
-[submodule "components/vehicle/uwb_firmware"]
-	path = components/vehicle/uwb_firmware
-	url = https://github.com/FYP-UAV-ENTC-22/castor-localization.git
 [submodule "components/simulation/IsaacLab"]
 	path = components/simulation/IsaacLab
 	url = https://github.com/FYP-UAV-ENTC-22/IsaacLab.git
