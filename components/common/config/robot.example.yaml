@@ -38,10 +38,6 @@ mavlink:
   gcs_endpoints:
     - 127.0.0.1:14550    # replace with the ground station's IP:14550
 
-uwb:
-  enabled: false
-  device: /dev/ttyACM0
-
 zenoh:
   role: drone            # drone: share own state, accept /team/* and the payload's pose (from its ESP32)
                          # ground_station: the reverse

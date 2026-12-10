@@ -28,7 +28,7 @@ castor_image_inputs() {
         planning) echo models ;;
     esac
     printf '%s\n' ':(exclude,glob)**/*.md' ':(exclude,glob)**/test/**' ':(exclude,glob)models/**/*.npz' \
-        ':(exclude)components/*/Makefile' ':(exclude)components/*/tools' ':(exclude)components/vehicle/uwb_firmware' \
+        ':(exclude)components/*/Makefile' ':(exclude)components/*/tools' \
         ':(exclude)components/planning/skrl' ':(exclude)components/planning/MARL_cooperative_aerial_manipulation_ext'
 }
 

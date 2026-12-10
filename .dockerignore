@@ -1,6 +1,5 @@
 # The build context is the repo root. Send only what docker/Dockerfile copies,
-# and never a submodule: PX4-Autopilot alone is ~3 GB, and the UWB firmware's
-# vendor SDK must never end up in an image.
+# and never a submodule: PX4-Autopilot alone is ~3 GB.
 *
 !docker/
 !.devcontainer/
@@ -12,7 +11,6 @@
 !models/
 
 components/vehicle/PX4-Autopilot
-components/vehicle/uwb_firmware
 components/vehicle/tools
 components/planning/MARL_cooperative_aerial_manipulation_ext
 components/planning/skrl

@@ -45,7 +45,7 @@ Keep those numbers in step if you change one.
 
 | Image | Contains | Runs |
 |---|---|---|
-| `castor-vehicle` | Micro XRCE-DDS Agent v2.4.3, `px4_msgs` from the PX4 submodule, `castor_vehicle_interface`, mavlink-router, openocd/st-flash | `vehicle_launch vehicle.launch.py` |
+| `castor-vehicle` | Micro XRCE-DDS Agent v2.4.3, `px4_msgs` from the PX4 submodule, `castor_vehicle_interface`, mavlink-router | `vehicle_launch vehicle.launch.py` |
 | `castor-localization` | `castor_localization`: places PX4's estimate in the team's world frame | `localization_launch localization.launch.py` |
 | `castor-planning` | `castor_policy` + ONNX Runtime 1.30.0 | `planning_launch planning.launch.py` |
 | `castor-system` | `castor_supervisor` (YASMIN 6 + BehaviorTree.CPP 4), rosbag2 + MCAP | `system_launch system.launch.py` |
