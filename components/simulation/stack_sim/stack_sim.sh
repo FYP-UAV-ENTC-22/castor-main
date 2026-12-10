@@ -13,9 +13,18 @@
 #   stack_sim.sh mission | watch        every drone's mission state, once | every change until Ctrl-C
 #   stack_sim.sh planning               every drone's planning mode, lift and hand-over check
 #
-# Everything comes from the model package and the assets (rig_check.py): the model (--model, default models/DEFAULT)
-# names the rig it was trained on, components/simulation/assets/config holds that rig and its vehicle; the number of
-# drones is the rig's; the take-off height is the model's rig.takeoff_height, but never below the height where the
+# The dashboard's links to the simulated team (castor-dashboard, Real/Simulator set to Simulator and this machine's
+# address), each in its own terminal, after `up` and the simulator; type their commands, Ctrl-C stops:
+#   stack_sim.sh radio [ground_link.py options]   the base radio (TCP 7510, PX4 SITL's MAVLink) and the base station's
+#                                                 RTCM (TCP 7512); in the simulation container, which has pymavlink
+#   stack_sim.sh lora [payload_esp.py options]    the payload ESP and its LoRa receiver (TCP 7511): status frames from
+#                                                 the drones' topics, the RAPTOR switches and the Control page's team
+#                                                 commands back; on the ground station's domain, system image
+#
+# Everything comes from the model package and the assets (rig_check.py): the rig is px4_sitl.yaml's `rig` (the payload
+# rig being built), else the rig the model (--model, default models/DEFAULT) was trained on; a model flies a rig it was
+# not trained on with UNTRAINED RIG warnings. components/simulation/assets/config holds the rig and its vehicle; the
+# number of drones is the rig's; the take-off height is the model's rig.takeoff_height, but never below the height where the
 # cables go taut minus px4_sitl.yaml's takeoff.taut_margin (CASTOR_TAKEOFF_HEIGHT replaces the model's, same floor).
 # Start the simulator with the same model (make sim-pegasus-ros2 MODEL=...; both default to models/DEFAULT).
 # Each drone flies on PX4's own estimate, which its localization places in the world frame from the datum in
@@ -42,10 +51,10 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../../.." && pwd)"
 STATE="${CASTOR_STACK_SIM_DIR:-$ROOT/.stack_sim}"
 COMPOSE=(docker compose -f "$ROOT/docker/docker-compose.prod.yml" -f "$ROOT/docker/docker-compose.stack_sim.yml")
-TAG="${CASTOR_TAG:-local}" MODEL="" OWN_STATE=localization
+TAG="${CASTOR_TAG:-}" MODEL="" OWN_STATE=localization
 
 cmd="${1:-}"; shift || true
-if [ "$cmd" != goal ]; then
+if [ "$cmd" != goal ] && [ "$cmd" != radio ] && [ "$cmd" != lora ]; then   # those pass their arguments on
     while [ $# -gt 0 ]; do
         case "$1" in
             --tag) TAG="$2"; shift 2 ;;
@@ -55,12 +64,27 @@ if [ "$cmd" != goal ]; then
         esac
     done
 fi
+# The image tag: --tag, else CASTOR_TAG, else the one `up` used (so `lora`, `takeoff` and the rest run the stacks'
+# own system image), else local.
+if [ -z "$TAG" ] && [ "$cmd" != up ] && [ -f "$STATE/model.env" ]; then TAG=$(sed -n 's/^TAG=//p' "$STATE/model.env"); fi
+TAG="${TAG:-local}"
 
 # A command on the ground station's domain, from the system image, with this directory at /stack_sim.
 gcs_run() {
     docker run --rm --network host --ipc host -e ROS_DOMAIN_ID=20 \
         -v "$STATE/gcs/robot.yaml:/etc/castor/robot.yaml:ro" -v "$HERE:/stack_sim:ro" \
         "${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}/castor-system:$TAG" "$@"
+}
+
+# An earlier `lora` must leave the DDS graph before the next one joins. Killed (SIGKILL) it is noticed seconds later,
+# after the new one has declared the same node: the ground station's zenoh bridge then drops the routes they share,
+# and the new one's subscriptions stay silent (seen 2026-12-10). SIGINT lets rclpy say goodbye; then wait for it to go.
+stop_lora() {
+    docker inspect castor-stack-sim-lora >/dev/null 2>&1 || return 0
+    docker kill -s INT castor-stack-sim-lora >/dev/null 2>&1 || true
+    for _ in $(seq 1 20); do docker inspect castor-stack-sim-lora >/dev/null 2>&1 || break; sleep 0.5; done
+    docker rm -f castor-stack-sim-lora >/dev/null 2>&1 || true
+    sleep 3                             # the bridge's undeclare, before anything new declares
 }
 
 robots() { find "$STATE" -mindepth 2 -maxdepth 2 -name stack.env -printf '%h\n' 2>/dev/null | sort; }
@@ -114,7 +138,7 @@ up)
     [ -d "$STATE" ] && "$0" down >/dev/null 2>&1 || true
     rm -rf "$STATE"; mkdir -p "$STATE/gcs/run"
     : > "$STATE/px4.env"
-    printf 'MODEL_ID=%s\nRIG=%s\nDRONES=%s\nTAKEOFF_HEIGHT=%s\n' "$MODEL_ID" "$RIG" "$DRONES" "$TAKEOFF_HEIGHT" \
+    printf 'MODEL_ID=%s\nRIG=%s\nDRONES=%s\nTAKEOFF_HEIGHT=%s\nTAG=%s\n' "$MODEL_ID" "$RIG" "$DRONES" "$TAKEOFF_HEIGHT" "$TAG" \
         > "$STATE/model.env"
     for i in $(seq 1 "$DRONES"); do
         write_robot "drone$i" "$i" $((20 + i)) $((7447 + i)) $((8887 + i)) $((i - 1))
@@ -139,6 +163,7 @@ EOF
     done
     echo "PX4 SITL environment per instance: $STATE/px4.env"
     echo "Simulator: make sim-pegasus-ros2$([ -n "$MODEL" ] && echo " MODEL=$MODEL")   (same model: rig $RIG)"
+    echo "Dashboard links, each in its own terminal once the simulator runs: $0 radio | $0 lora"
     ;;
 takeoff | land | mission | watch | planning)
     team "$cmd" $(drones)
@@ -147,14 +172,32 @@ goal)
     [ $# -ge 3 ] || { echo "usage: stack_sim.sh goal X Y Z [YAW_DEG]" >&2; exit 2; }
     team goal "$1" "$2" "$3" "${4:-0}" $(drones)
     ;;
+radio)
+    # PX4 SITL runs in the simulation container (host network), so its GCS ports are on this machine's 127.0.0.1.
+    SIM=(docker compose -f "$ROOT/docker/docker-compose.sim.yml")
+    [ -n "$("${SIM[@]}" ps -q simulation 2>/dev/null)" ] || { echo "the simulation container is not up: make sim-up" >&2; exit 2; }
+    notty=(); [ -t 0 ] || notty=(-T)        # commands may come from a pipe or a file, not a terminal
+    exec "${SIM[@]}" exec "${notty[@]}" -e PYTHONUNBUFFERED=1 simulation /isaac-sim/python.sh \
+        /home/ws/components/simulation/stack_sim/ground_link.py "$@"
+    ;;
+lora)
+    [ -f "$STATE/gcs/robot.yaml" ] || { echo "no stacks: run stack_sim.sh up first" >&2; exit 2; }
+    stop_lora
+    tty=(); [ -t 0 ] && tty=(-t)
+    exec docker run --rm -i "${tty[@]}" --name castor-stack-sim-lora --network host --ipc host -e ROS_DOMAIN_ID=20 \
+        -e PYTHONUNBUFFERED=1 -v "$STATE/gcs/robot.yaml:/etc/castor/robot.yaml:ro" -v "$HERE:/stack_sim:ro" \
+        "${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}/castor-system:$TAG" python3 /stack_sim/payload_esp.py \
+        --drones "$(drones | wc -l)" "$@"
+    ;;
 status)
     [ -f "$STATE/model.env" ] && tr '\n' ' ' < "$STATE/model.env" && echo
     docker ps --filter "label=com.docker.compose.project" --format '{{.Label "com.docker.compose.project"}}\t{{.Names}}\t{{.Status}}' \
         | grep '^castor-stack-sim-' | sort
     ;;
 down)
+    stop_lora
     for d in $(robots); do "${COMPOSE[@]}" --env-file "$d/stack.env" down; done
     CASTOR_TAKEOFF_HEIGHT=0 "${COMPOSE[@]}" -p castor-stack-sim-gcs down
     ;;
-*) sed -n '2,38p' "$0" | sed 's/^# \?//'; exit 2 ;;
+*) awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"; exit 2 ;;
 esac

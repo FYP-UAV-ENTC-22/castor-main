@@ -314,7 +314,10 @@ def rig_layout(rig: RigCfg, mount_local, rotor_envelope_radius, drone_mass, max_
     theta = math.atan2(r_d - r_a, dz)
     centre = np.array([rig.spawn.position[0], rig.spawn.position[1], rig.spawn.payload_clearance + p.height / 2.0])
     phi0 = math.radians(p.angle_offset_deg)
-    angles = [phi0 + 2.0 * math.pi * i / n for i in range(n)]
+    if p.anchor_angles_deg is not None:          # the real rig: its bars are at fixed 45 degree steps
+        angles = [phi0 + math.radians(a) for a in p.anchor_angles_deg]
+    else:
+        angles = [phi0 + 2.0 * math.pi * i / n for i in range(n)]
     anchors_local, anchors_world, mounts_world, drone_pos, drone_yaw = [], [], [], [], []
     for phi in angles:
         a = np.array([r_a * math.cos(phi), r_a * math.sin(phi), z_a])
@@ -332,6 +335,8 @@ def rig_layout(rig: RigCfg, mount_local, rotor_envelope_radius, drone_mass, max_
         clearance = nearest - 2.0 * rotor_envelope_radius
     else:
         clearance = math.inf
+    # Even sharing. With uneven anchor angles (the real rig) the real shares differ; this stays the
+    # per-drone average, which is what the thrust check wants.
     tension = p.mass * GRAVITY / n / math.cos(theta)
     share = (drone_mass + p.mass / n + (c.mass if c.model == "rope" else 0.0)) * GRAVITY / max_thrust_total
     return RigLayout(n, centre, anchors_local, anchors_world, [np.asarray(mount_local)] * n, mounts_world,
