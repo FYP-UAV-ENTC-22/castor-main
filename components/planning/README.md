@@ -40,10 +40,11 @@ simulator's model of the payload's estimate over Wi-Fi. `own_state:=sim` takes
 the simulator's ground truth for the drone instead (stack_sim only).
 `<ns>/planning/status` reports whether it is active, why not, and the goal errors.
 
-The policy is a versioned model package from [`models/`](../../models) at the
-repo root, baked into the planning image and overridable by mounting
-`/var/lib/castor/models`; its manifest sets the runner's parameters. See
-[`models/README.md`](../../models/README.md). Besides what training did, the
+The policy is a package of the active setup in [`setups/`](../../setups) at the
+repo root, baked into the planning image at `/opt/castor/setup` and overridable
+by mounting a setup at `/var/lib/castor/setup`; its manifest sets the runner's
+parameters, and the setup's `runner:` settings go on top. See
+[`setups/README.md`](../../setups/README.md). Besides what training did, the
 manifest says how to fly the policy on this airframe (`flight.hpp`): the point
 on the drone the policy calls its position (its setpoint is moved back to the
 body origin for RAPTOR), the step scale, an optional speed cap, a low-pass on

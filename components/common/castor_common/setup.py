@@ -14,12 +14,13 @@ setup(
     zip_safe=True,
     maintainer="Kiran Gunathilaka",
     maintainer_email="kiran.g@radskunkworks.com",
-    description="robot.yaml loading and validation, castor-config, heartbeat node, launch helpers.",
+    description="robot.yaml and setup loading and validation, castor-config, castor-setup, heartbeat node, launch helpers.",
     license="BSD-3-Clause",
     tests_require=["pytest"],
     entry_points={
         "console_scripts": [
             "castor-config = castor_common.cli:main",
+            "castor-setup = castor_common.setups:main",
             "heartbeat = castor_common.heartbeat:main",
         ],
     },

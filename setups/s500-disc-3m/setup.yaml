@@ -1,0 +1,17 @@
+# One CASTOR setup: every number of one configuration, and the policies trained for it. See setups/README.md.
+schema: 1
+name: s500-disc-3m
+status: legacy
+description: >-
+  Three S500s carrying the 0.3 m training disc on 3 m cables. The policies trained before setups existed
+  (castor_hover_s500 v1, v2 and v4 in the old models/ folder).
+team:
+  drones: 3
+  ids: [1, 2, 3]
+  payload_fc_id: 9
+airframe: s500.yaml                       # components/simulation/assets/config
+rig:
+  config: payload_rig_marl_s500.yaml      # components/simulation/assets/config
+training:
+  task: Isaac-castor-s500-px4-payload-decentralized-hovering-v0
+  repo: FYP-UAV-ENTC-22/MARL_cooperative_aerial_manipulation_ext

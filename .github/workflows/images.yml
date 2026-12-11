@@ -34,7 +34,7 @@ on:
       - "components/localization/**"
       - "components/planning/**"
       - "components/system/**"
-      - "models/**"
+      - "setups/**"
       - "docker/**"
       - ".devcontainer/**"
       - ".dockerignore"
@@ -47,7 +47,7 @@ on:
       - "components/localization/**"
       - "components/planning/**"
       - "components/system/**"
-      - "models/**"
+      - "setups/**"
       - "docker/**"
       - ".devcontainer/**"
       - ".dockerignore"
@@ -138,6 +138,15 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
+      # Only the planning image holds a policy, and only the active one: the rest of setups/ stays as
+      # Git LFS pointers, which keeps each build's LFS download to one policy package.
+      - name: Active policy files (planning only, Git LFS)
+        if: matrix.component == 'planning'
+        run: |
+          command -v git-lfs >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq git-lfs; }
+          s=$(cat setups/ACTIVE); p=$(cat "setups/$s/policies/ACTIVE")
+          git lfs install --local
+          git lfs pull --include="setups/$s/policies/$p/*.onnx"
       - name: PX4 message definitions (vehicle only, no nested submodules)
         if: matrix.component == 'vehicle'
         run: git submodule update --init --depth 1 components/vehicle/PX4-Autopilot

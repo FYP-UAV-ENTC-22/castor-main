@@ -141,7 +141,7 @@ CI builds a component only when something inside its image changed, and fails th
 PR if its `VERSION` was not raised. `make versions` tells you the same before you
 push. What counts:
 
-- `components/<component>/`, `.devcontainer/<component>/deps/`, and `models/` for
+- `components/<component>/`, `.devcontainer/<component>/deps/`, and `setups/` for
   planning: that component alone. The `PX4-Autopilot` pin counts for vehicle
   (`px4_msgs` is made from it).
 - `components/common/castor_common`, `castor_interfaces`, the onboard part of the
@@ -248,16 +248,16 @@ make sim-down
 ```bash
 make sim-px4                                             # once: PX4 SITL builds
 components/simulation/stack_sim/stack_sim.sh up          # one onboard stack per drone + a ground-station bridge
-                                                         #   --model <name>/<version>: another model package
-make sim-pegasus-ros2                                    # the simulator: GUI, until the window closes (same MODEL=)
+                                                         #   --policy <setup>[/<id>]: another policy
+make sim-pegasus-ros2                                    # the simulator: GUI, until the window closes (same POLICY=)
 make sim-pegasus-ros2 HEADLESS=1 DURATION=120            # or headless; PX4_BUILD=px4_sitl_default for stock PX4
 components/simulation/stack_sim/stack_sim.sh status | down
 ```
 
-Everything follows the model package and the assets. The rig is the one named
-by `rig` in `assets/config/px4_sitl.yaml` (the payload rig being built), or,
-without that key, the rig the model (`models/DEFAULT` unless `--model` /
-`MODEL=`) was trained on (`model.yaml` `rig.config`). Both `stack_sim.sh` and the
+Everything follows the setup's policy package and the assets. The rig is the one
+named by `rig` in `assets/config/px4_sitl.yaml` (the payload rig being built),
+or, without that key, the rig the policy (the active policy of `setups/ACTIVE`
+unless `--policy` / `POLICY=`) was trained on (`model.yaml` `rig.config`). Both `stack_sim.sh` and the
 simulator load that rig and its vehicle file from
 `components/simulation/assets/config` (`stack_sim/rig_check.py`); `--rig` /
 `RIG=` pick another one for a run. The model's rig numbers (cable length, tie

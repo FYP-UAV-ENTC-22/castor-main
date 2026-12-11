@@ -1,8 +1,7 @@
-"""Policy model packages: models/ in the repo, /opt/castor/models in the planning image (see models/README.md).
+"""Policy packages: one folder per trained policy, inside a setup's policies/ (castor_common/setups.py finds them).
 
-A package is <root>/<name>/<version>/model.yaml plus the files it lists. Roots are searched in order, the mounted
-override first, then the copy baked into the image. Which package: the id asked for, else the DEFAULT file of the
-first root that has one.
+A package is model.yaml plus the files it lists: one ONNX file per team slot. This module reads a package and turns
+it into castor_policy's parameters; which package flies is the setup's business.
 """
 
 from __future__ import annotations
@@ -11,11 +10,6 @@ import os
 from dataclasses import dataclass
 
 import yaml
-
-MOUNTED = "/var/lib/castor/models"
-BAKED = "/opt/castor/models"
-ROOTS = (MOUNTED, BAKED)
-
 
 class ModelError(Exception):
     pass
@@ -78,29 +72,3 @@ def load(path: str, model_id: str | None = None) -> Model:
         if not isinstance(manifest.get(key), dict):
             raise ModelError(f"{manifest_path} has no '{key}' section")
     return Model(model_id or f"{manifest.get('name')}/{manifest.get('version')}", path, manifest)
-
-
-def default_id(roots=ROOTS) -> str | None:
-    for root in roots:
-        try:
-            with open(os.path.join(root, "DEFAULT")) as f:
-                text = f.read().strip()
-        except OSError:
-            continue
-        if text:
-            return text
-    return None
-
-
-def find(model_id: str | None = None, roots=ROOTS) -> Model:
-    """The package `model_id` (<name>/<version>, or a directory), else the default one."""
-    if model_id and os.path.isabs(model_id):
-        return load(model_id)
-    model_id = model_id or default_id(roots)
-    if not model_id:
-        raise ModelError(f"no model asked for and no DEFAULT in {', '.join(roots)}")
-    for root in roots:
-        path = os.path.join(root, model_id)
-        if os.path.isfile(os.path.join(path, "model.yaml")):
-            return load(path, model_id)
-    raise ModelError(f"model {model_id} not found in {', '.join(roots)}")

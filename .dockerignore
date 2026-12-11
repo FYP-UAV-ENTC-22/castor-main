@@ -8,7 +8,7 @@
 !components/localization/
 !components/planning/
 !components/system/
-!models/
+!setups/
 
 components/vehicle/PX4-Autopilot
 components/vehicle/tools
@@ -17,8 +17,8 @@ components/planning/skrl
 **/README.md
 # a label, passed in as a build argument (docker/build_runtime.sh)
 components/*/VERSION
-# model test vectors and training traces stay out of the image
-models/**/*.npz
+# policy test vectors and training traces stay out of the image
+setups/**/*.npz
 **/__pycache__
 **/*.py[cod]
 **/.pytest_cache

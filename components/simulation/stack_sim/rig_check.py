@@ -2,12 +2,13 @@
 PX4 takes off, and every PX4 SITL setting. Plain Python + numpy + PyYAML, so it runs on the host (stack_sim.sh) and in
 Isaac Sim's Python (stack_sim_pegasus.py) alike.
 
-    python3 components/simulation/stack_sim/rig_check.py [--model NAME/VERSION|DIR] [--rig FILE] [--shell]
+    python3 components/simulation/stack_sim/rig_check.py [--policy SETUP[/POLICY]|DIR] [--rig FILE] [--shell]
 
 Sources of truth:
   - the rig: --rig for one run, else px4_sitl.yaml's `rig` (the rig the simulator builds, payload rig v0.2 since
     2026-12-10), else the rig the model was trained on;
-  - the model package (models/<name>/<version>/model.yaml) names the rig it was trained on (rig.config); its other rig
+  - the policy package (setups/<setup>/policies/<id>/model.yaml, setups/README.md) names the rig it was trained on
+    (rig.config); its other rig
     numbers are checked against the rig file. On the training rig a mismatch is an error, because the onboard runner
     flies with the model's numbers. On another rig the mismatches are warnings (UNTRAINED RIG): the policy is
     retrained for a new rig, and until then it flies it with its training rig's numbers;
@@ -29,11 +30,13 @@ import yaml
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASTOR_ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
-MODELS_ROOT = os.path.join(CASTOR_ROOT, "models")
+SETUPS_ROOT = os.path.join(CASTOR_ROOT, "setups")
 sys.path.insert(0, os.path.join(CASTOR_ROOT, "components", "simulation", "assets"))
+sys.path.insert(0, os.path.join(CASTOR_ROOT, "components", "common", "castor_common"))
 
 from castor_assets import config as C  # noqa: E402
 from castor_assets import geometry as G  # noqa: E402
+from castor_common import setups as S  # noqa: E402
 
 PX4_SITL = "px4_sitl.yaml"
 PAYLOAD_LINK = "payload_link.yaml"
@@ -45,17 +48,18 @@ class RigError(ValueError):
     pass
 
 
-def resolve_model(spec: str | None = None, models_root: str = MODELS_ROOT) -> tuple[str, str]:
-    """(id, directory) of a model package: <name>/<version> under models/, a package directory, or models/DEFAULT."""
-    if not spec:
-        with open(os.path.join(models_root, "DEFAULT")) as f:
-            spec = f.read().strip()
-    if os.path.isfile(os.path.join(models_root, spec, "model.yaml")):
-        return spec, os.path.join(models_root, spec)
-    if os.path.isfile(os.path.join(spec, "model.yaml")):
+def resolve_model(spec: str | None = None, setups_root: str = SETUPS_ROOT) -> tuple[str, str]:
+    """(id, directory) of a policy package: <setup>/<policy> or <setup> (its policies/ACTIVE) under setups/, a package
+    directory, or the ACTIVE policy of setups/ACTIVE."""
+    if spec and os.path.isfile(os.path.join(spec, "model.yaml")):
         path = os.path.realpath(spec)
         return f"stack_sim/{os.path.basename(path)}", path
-    raise RigError(f"model '{spec}' not found: give <name>/<version> under {models_root} or a package directory")
+    try:
+        setup, pid = S.resolve(spec, setups_root)
+        model = setup.policy(pid)
+    except S.SetupError as e:
+        raise RigError(f"policy '{spec or 'setups/ACTIVE'}': {e}") from e
+    return model.id, model.path
 
 
 @dataclass
@@ -217,18 +221,19 @@ def gps_receiver(p: RigPlan) -> dict | None:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--model", default=None, help="<name>/<version> under models/ or a package dir; default DEFAULT")
+    ap.add_argument("--policy", "--model", dest="policy", default=None,
+                    help="<setup>/<policy> or <setup> under setups/, or a package dir; default setups/ACTIVE's")
     ap.add_argument("--rig", default=None, help="another rig file; default px4_sitl.yaml's rig, else the model's")
     ap.add_argument("--takeoff-height", type=float, default=None, help="instead of the model's rig.takeoff_height")
     ap.add_argument("--shell", action="store_true", help="KEY=value lines for a shell; notes go to stderr")
     a = ap.parse_args()
     try:
-        p = plan(a.model, a.rig, takeoff_override=a.takeoff_height)
+        p = plan(a.policy, a.rig, takeoff_override=a.takeoff_height)
     except (RigError, C.ConfigError, OSError) as e:
         print(f"rig_check: {e}", file=sys.stderr)
         sys.exit(2)
     out = sys.stderr if a.shell else sys.stdout
-    print(f"model {p.model_id}: rig {p.rig_file}, {p.rig.num_drones} x {p.rig.vehicle}, cables {p.rig.cable.length} m",
+    print(f"policy {p.model_id}: rig {p.rig_file}, {p.rig.num_drones} x {p.rig.vehicle}, cables {p.rig.cable.length} m",
           file=out)
     for n in p.notes:
         print(f"  {n}", file=out)

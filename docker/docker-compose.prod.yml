@@ -14,8 +14,9 @@
 #   CASTOR_REGISTRY      default ghcr.io/fyp-uav-entc-22
 #   CASTOR_TAG           default main; a version like 1.0.1, or local for your own builds
 #   CASTOR_ROBOT_CONFIG  default /etc/castor/robot.yaml
-#   CASTOR_RUN_DIR, CASTOR_LOG_DIR, CASTOR_MODELS_DIR
-#                        default /run/castor, /var/log/castor, /var/lib/castor/models;
+#   CASTOR_RUN_DIR, CASTOR_LOG_DIR, CASTOR_SETUP_DIR
+#                        default /run/castor, /var/log/castor, /var/lib/castor/setup (a setup that
+#                        overrides the image's when it holds a setup.yaml);
 #                        stack_sim gives each simulated robot its own (one project per robot, -p)
 #   ZENOH_BRIDGE_IMAGE   default ghcr.io/fyp-uav-entc-22/zenoh-bridge-ros2dds:1.10.1, CI's tagged
 #                        mirror of eclipse/zenoh-bridge-ros2dds:1.10.1 (digest pinned in images.yml)
@@ -102,7 +103,7 @@ services:
     volumes:
       - ${CASTOR_ROBOT_CONFIG:-/etc/castor/robot.yaml}:/etc/castor/robot.yaml:ro
       - ${CASTOR_LOG_DIR:-/var/log/castor}:/var/log/castor
-      - ${CASTOR_MODELS_DIR:-/var/lib/castor/models}:/var/lib/castor/models:ro
+      - ${CASTOR_SETUP_DIR:-/var/lib/castor/setup}:/var/lib/castor/setup:ro
 
   system:
     <<: *ros-service

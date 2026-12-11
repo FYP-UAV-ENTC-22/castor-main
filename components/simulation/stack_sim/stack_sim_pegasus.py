@@ -4,7 +4,7 @@
     /isaac-sim/python.sh components/simulation/stack_sim/stack_sim_pegasus.py --headless --duration 60
 
 Everything comes from the assets (rig_check.py): the rig is px4_sitl.yaml's `rig` (the rig being built, payload rig
-v0.2), else the rig the model (--model, default models/DEFAULT) was trained on (model.yaml rig.config); it is loaded
+v0.2), else the rig the policy (--policy, default the ACTIVE policy of setups/ACTIVE) was trained on (model.yaml rig.config); it is loaded
 from components/simulation/assets/config with its vehicle file. On the training rig a mismatch with the model's rig
 numbers stops the run; on another rig it is a warning, since the policy is retrained for it. --rig picks another rig
 file for one run, --set / --vset override keys. Everything starts on the ground, as PX4 expects at boot:
@@ -68,7 +68,8 @@ import rig_check as R  # noqa: E402
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 parser.add_argument("--headless", action="store_true")
 parser.add_argument("--drones", type=int, default=None, help="default: the rig's num_drones")
-parser.add_argument("--model", default=None, help="model package (<name>/<version> or a dir); default models/DEFAULT")
+parser.add_argument("--policy", "--model", dest="policy", default=None,
+                    help="<setup>[/<policy>] under setups/, or a package dir; default the ACTIVE policy of setups/ACTIVE")
 parser.add_argument("--rig", default=None, help="rig config instead of the model's (path, or a name in assets/config/)")
 parser.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="rig override, repeatable")
 parser.add_argument("--vehicle", default=None, help="vehicle config; default: the rig's vehicle_config")
@@ -98,7 +99,7 @@ args = parser.parse_args()
 
 # config mistakes fail here, before Isaac Sim starts
 try:
-    plan = R.plan(args.model, args.rig, args.set + ([f"num_drones={args.drones}"] if args.drones else []), args.vset)
+    plan = R.plan(args.policy, args.rig, args.set + ([f"num_drones={args.drones}"] if args.drones else []), args.vset)
 except (R.RigError, C.ConfigError, OSError) as e:
     parser.error(str(e))
 if plan.refused:
@@ -366,7 +367,7 @@ def main():
     if plan.datum is not None:
         print(f"[stack_sim] world origin (datum) at lat {plan.datum[0]:.6f} lon {plan.datum[1]:.6f} "
               f"alt {plan.datum[2]:.1f} m; motor lag {vinfo.motor_time_constant:.3f} s")
-    print(f"[stack_sim] model {plan.model_id}, rig {plan.rig_file}: {n} x {rig.vehicle}"
+    print(f"[stack_sim] policy {plan.model_id}, rig {plan.rig_file}: {n} x {rig.vehicle}"
           + ("" if args.no_payload else f", payload {rig.payload.mass} kg, {rig.cable.model} cables {rig.cable.length} m")
           + f", drones {layout.horizontal_distance:.3f} m from the payload axis, all on the ground")
 

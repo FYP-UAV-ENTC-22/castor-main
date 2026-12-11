@@ -237,11 +237,20 @@ ENTRYPOINT ["/opt/castor/entrypoint.sh"]
 # stalls the zenoh bridge's routes and leaves MCAP recordings unfinished.
 STOPSIGNAL SIGINT
 
-# ===================================================================== models
-# The per-slot actors of a shared policy are the same file; store each once and link the rest.
-FROM ${RUNTIME_IMAGE} AS models
-COPY models/ /models/
-RUN cd /models && find . -name '*.onnx' -exec sha256sum {} + | sort -k2 \
+# ===================================================================== setup
+# The setup named in setups/ACTIVE with only its active policy: the layout castor_common/setups.py reads at
+# /opt/castor/setup (setups/README.md). The per-slot actors of a shared policy are the same file; store each once and
+# link the rest. ONNX files are Git LFS objects: a checkout without `git lfs pull` has pointers, which stop the build.
+FROM ${RUNTIME_IMAGE} AS setup
+COPY setups/ /setups/
+RUN set -e; name=$(cat /setups/ACTIVE); src="/setups/$name"; mkdir -p /setup/policies; \
+    cp "$src/setup.yaml" /setup/; \
+    pol=$(cat "$src/policies/ACTIVE" 2>/dev/null || true); \
+    if [ -n "$pol" ]; then cp -r "$src/policies/$pol" /setup/policies/; echo "$pol" > /setup/policies/ACTIVE; fi; \
+    for f in $(find /setup -name '*.onnx'); do \
+        if head -c 64 "$f" | grep -q git-lfs; then echo "$f is a Git LFS pointer: run git lfs pull" >&2; exit 1; fi; \
+    done; \
+    cd /setup && find . -name '*.onnx' -exec sha256sum {} + | sort -k2 \
     | awk '{ dir = $2; sub("[^/]*$", "", dir); key = $1 dir; \
              if (key in first) print "ln -sf", first[key], $2; else first[key] = substr($2, length(dir) + 1) }' \
     | sh -e
@@ -257,10 +266,10 @@ CMD ["ros2", "launch", "localization_launch", "localization.launch.py"]
 
 FROM component-runtime AS planning-final
 RUN [ "${CASTOR_COMPONENT}" = planning ] || { echo "planning-final needs --build-arg COMPONENT=planning" >&2; exit 1; }
-# The policy model packages (models/README.md), last: a new model rebuilds only this layer. --link makes the layer
-# independent of the ones above it, so a code change keeps its digest. /var/lib/castor/models, mounted at run time,
-# overrides them.
-COPY --link --from=models /models/ /opt/castor/models/
+# The active setup and its policy (setups/README.md), last: a new policy rebuilds only this layer. --link makes the
+# layer independent of the ones above it, so a code change keeps its digest. /var/lib/castor/setup, mounted at run
+# time, overrides it when it holds a setup.yaml.
+COPY --link --from=setup /setup/ /opt/castor/setup/
 CMD ["ros2", "launch", "planning_launch", "planning.launch.py"]
 
 FROM component-runtime AS system-final
