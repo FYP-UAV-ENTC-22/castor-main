@@ -2,7 +2,8 @@
 #
 # Every component has its own version, components/<component>/VERSION, three numbers raised by
 # hand with every change: 1.0.1 bug fix, 1.1.0 feature, 2.0.0 major. Only a component whose image
-# changes is built (docker/changed_components.sh decides; run it before opening a PR).
+# changes is built (docker/changed_components.sh decides; run it before opening a PR). The fifth
+# image, castor-setup (the active setup and its policy), works the same way with setups/VERSION.
 #
 #   pull request   build + colcon test the changed components, for amd64 and arm64; push nothing.
 #                  The versions job fails if a changed component's VERSION was not raised
@@ -110,7 +111,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             picked=$(docker/changed_components.sh --tests "$BASE" "$GITHUB_SHA")
           else
-            for c in "${CASTOR_COMPONENTS[@]}"; do
+            for c in "${CASTOR_IMAGES[@]}"; do
               v=$(castor_version "$c")
               if published "$c" "$v"; then rest="$rest $c"; else picked="$picked $c"; fi
             done
@@ -138,10 +139,10 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v4
-      # Only the planning image holds a policy, and only the active one: the rest of setups/ stays as
-      # Git LFS pointers, which keeps each build's LFS download to one policy package.
-      - name: Active policy files (planning only, Git LFS)
-        if: matrix.component == 'planning'
+      # Only castor-setup holds a policy, and only the active one: the rest of setups/ stays as Git LFS
+      # pointers, which keeps each build's LFS download to one policy package.
+      - name: Active policy files (castor-setup only, Git LFS)
+        if: matrix.component == 'setup'
         run: |
           command -v git-lfs >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq git-lfs; }
           s=$(cat setups/ACTIVE); p=$(cat "setups/$s/policies/ACTIVE")

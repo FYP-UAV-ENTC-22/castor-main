@@ -65,8 +65,16 @@ Outside a container: `PYTHONPATH=components/common/castor_common python3 -m cast
 
 ## How a setup reaches the runner
 
-A drone sees one setup at `/opt/castor/setup`: `setup.yaml`, `policies/ACTIVE` and that policy. The planning image
-carries the active setup there, copied as the image's last layer.
+A drone sees one setup at `/opt/castor/setup`: `setup.yaml`, `policies/ACTIVE` and that policy. The image
+`castor-setup` carries the active setup with only its active policy; its version is `setups/VERSION`, raised with
+every change in `setups/` like a component's (`make versions`). On a Pi, the compose service `setup` copies it into a
+volume that every component mounts read-only at `/opt/castor/setup`, then exits; planning starts after the copy, and
+again when a release brings a new setup. A release from the dashboard pins `castor-setup` by digest like the four
+component images.
+
+Build it with `docker/build_runtime.sh setup` (or `make images`). The build checks what it ships
+(`castor-setup check-dir`): every slot file must match its `sha256` in `model.yaml`, and a Git LFS pointer stops it
+(run `git lfs pull`).
 
 `/var/lib/castor/setup` (`CASTOR_SETUP_DIR`, mounted read-only) wins when it holds a `setup.yaml`. To fly another
 setup or policy without a new image, export it there (`castor-setup export SETUP/ID --out /var/lib/castor/setup`), or
@@ -75,7 +83,8 @@ launch planning with `policy:=<id>`, and restart the planning container.
 - **stack_sim**: `stack_sim.sh up [--policy SETUP[/ID]]` exports the chosen policy into each simulated drone's setup
   folder, so stack_sim always flies the repo's copy, with no image rebuild. `make sim-pegasus-ros2 POLICY=...` builds
   the same policy's rig.
-- **Pi**: the image's copy flies by default.
+- **Pi**: the release's `castor-setup` flies by default.
+- **`make stack-up`** (the stack on this laptop): `castor-setup:local`, like a Pi.
 
 ## What reads model.yaml
 

@@ -6,6 +6,7 @@
 #                      /home/ws by docker-compose.dev.yml and built with make
 #   <component>-final  the runtime image pushed to GHCR and run on the Pis
 #   component-test     builds the component with tests on and runs colcon test
+#   setup-final        castor-setup: the active setup and its policy (setups/README.md)
 #
 # Components: vehicle, localization, planning, system. Build through
 # docker/build_runtime.sh and docker/build_dev.sh rather than by hand: they pass
@@ -237,24 +238,6 @@ ENTRYPOINT ["/opt/castor/entrypoint.sh"]
 # stalls the zenoh bridge's routes and leaves MCAP recordings unfinished.
 STOPSIGNAL SIGINT
 
-# ===================================================================== setup
-# The setup named in setups/ACTIVE with only its active policy: the layout castor_common/setups.py reads at
-# /opt/castor/setup (setups/README.md). The per-slot actors of a shared policy are the same file; store each once and
-# link the rest. ONNX files are Git LFS objects: a checkout without `git lfs pull` has pointers, which stop the build.
-FROM ${RUNTIME_IMAGE} AS setup
-COPY setups/ /setups/
-RUN set -e; name=$(cat /setups/ACTIVE); src="/setups/$name"; mkdir -p /setup/policies; \
-    cp "$src/setup.yaml" /setup/; \
-    pol=$(cat "$src/policies/ACTIVE" 2>/dev/null || true); \
-    if [ -n "$pol" ]; then cp -r "$src/policies/$pol" /setup/policies/; echo "$pol" > /setup/policies/ACTIVE; fi; \
-    for f in $(find /setup -name '*.onnx'); do \
-        if head -c 64 "$f" | grep -q git-lfs; then echo "$f is a Git LFS pointer: run git lfs pull" >&2; exit 1; fi; \
-    done; \
-    cd /setup && find . -name '*.onnx' -exec sha256sum {} + | sort -k2 \
-    | awk '{ dir = $2; sub("[^/]*$", "", dir); key = $1 dir; \
-             if (key in first) print "ln -sf", first[key], $2; else first[key] = substr($2, length(dir) + 1) }' \
-    | sh -e
-
 # ===================================================================== finals
 FROM component-runtime AS vehicle-final
 RUN [ "${CASTOR_COMPONENT}" = vehicle ] || { echo "vehicle-final needs --build-arg COMPONENT=vehicle" >&2; exit 1; }
@@ -266,15 +249,60 @@ CMD ["ros2", "launch", "localization_launch", "localization.launch.py"]
 
 FROM component-runtime AS planning-final
 RUN [ "${CASTOR_COMPONENT}" = planning ] || { echo "planning-final needs --build-arg COMPONENT=planning" >&2; exit 1; }
-# The active setup and its policy (setups/README.md), last: a new policy rebuilds only this layer. --link makes the
-# layer independent of the ones above it, so a code change keeps its digest. /var/lib/castor/setup, mounted at run
-# time, overrides it when it holds a setup.yaml.
-COPY --link --from=setup /setup/ /opt/castor/setup/
+# The setup and its policy are not in this image: the castor-setup image carries them (setup, below), and on a Pi
+# its compose service fills the volume mounted at /opt/castor/setup.
 CMD ["ros2", "launch", "planning_launch", "planning.launch.py"]
 
 FROM component-runtime AS system-final
 RUN [ "${CASTOR_COMPONENT}" = system ] || { echo "system-final needs --build-arg COMPONENT=system" >&2; exit 1; }
 CMD ["ros2", "launch", "system_launch", "system.launch.py"]
+
+# ===================================================================== setup
+# The castor-setup image (docker/build_runtime.sh setup), versioned by setups/VERSION: the setup named in
+# setups/ACTIVE with only its active policy, in the layout castor_common/setups.py reads (setups/README.md). On a Pi
+# the compose service castor-setup copies it into the volume every component mounts at /opt/castor/setup, then exits.
+# It is built on the components' own base, so a Pi downloads only its last layer.
+#
+# castor_common's own export and check write it: every slot file's sha256 is checked against its model.yaml here.
+# ONNX files are Git LFS objects; a checkout without `git lfs pull` has pointer files, which stop the build. The
+# per-slot actors of a shared policy are the same file: each is stored once and the others link to it.
+FROM ${RUNTIME_IMAGE} AS setup
+COPY components/common/castor_common/castor_common/__init__.py components/common/castor_common/castor_common/models.py \
+     components/common/castor_common/castor_common/setups.py /opt/setup-tools/castor_common/
+COPY setups/ /setups/
+RUN cd /opt/setup-tools \
+    && python3 -m castor_common.setups --setups /setups export --out /setup \
+    && python3 -m castor_common.setups check-dir /setup \
+    && cd /setup && find . -name '*.onnx' -exec sha256sum {} + | sort -k2 \
+    | awk '{ dir = $2; sub("[^/]*$", "", dir); key = $1 dir; \
+             if (key in first) print "ln -sf", first[key], $2; else first[key] = substr($2, length(dir) + 1) }' \
+    | sh -e
+
+FROM ${RUNTIME_IMAGE} AS setup-final
+COPY --link --from=setup /setup/ /setup/
+COPY --chmod=755 <<'EOF' /usr/local/bin/castor-setup-copy
+#!/bin/sh
+# Replace what the volume at /target holds with this image's setup (docker-compose.prod.yml, service castor-setup).
+set -e
+t=/target
+[ -d "$t" ] || { echo "castor-setup: nothing is mounted at $t" >&2; exit 1; }
+find "$t" -mindepth 1 -delete
+cp -a /setup/. "$t/"
+echo "castor-setup: setup $(sed -n 's/^name: *//p' "$t/setup.yaml"), policy $(cat "$t/policies/ACTIVE" 2>/dev/null || echo none)"
+EOF
+ARG CASTOR_REVISION=unknown
+ARG CASTOR_VERSION=unknown
+ARG CASTOR_SETUP=unknown
+ARG CASTOR_POLICY=none
+LABEL org.opencontainers.image.source="https://github.com/FYP-UAV-ENTC-22/castor-main" \
+      org.opencontainers.image.revision="${CASTOR_REVISION}" \
+      org.opencontainers.image.version="${CASTOR_VERSION}" \
+      org.opencontainers.image.title="castor-setup" \
+      org.opencontainers.image.licenses="BSD-3-Clause" \
+      org.castor.setup="${CASTOR_SETUP}" \
+      org.castor.policy="${CASTOR_POLICY}"
+ENTRYPOINT []
+CMD ["/usr/local/bin/castor-setup-copy"]
 
 # ===================================================================== simulation
 # One image for everything that needs the GPU: Isaac Sim 5.1, Isaac Lab, Pegasus,

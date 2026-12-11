@@ -1,7 +1,7 @@
 #!/bin/bash
-# Build the runtime (<component>-final) images. Used locally and by CI.
+# Build the runtime (<component>-final) images and castor-setup (setup-final). Used locally and by CI.
 #
-#   docker/build_runtime.sh [options] [component...]     (default: all four)
+#   docker/build_runtime.sh [options] [image...]     (default: the four components and setup)
 #
 #   --platform P          linux/amd64, linux/arm64, or both comma-separated.
 #                         Default: this machine's. Another architecture needs
@@ -13,7 +13,8 @@
 #                         per-arch image that the publish job joins into one index)
 #   --cache               CI: read/write the GitHub Actions build cache, and reuse the layers
 #                         of the published :main image
-#   --test                run the component's colcon tests (component-test) first
+#   --test                run the component's colcon tests (component-test) first; setup has none
+#                         (its build checks the setup and its policy files itself)
 #
 # Every build goes through the docker-container builder ($CASTOR_BUILDER), so
 # base images stay in BuildKit's cache and never show up as untagged images, and
@@ -22,7 +23,8 @@
 #
 # Examples:
 #   docker/build_runtime.sh vehicle                       # load ghcr.io/.../castor-vehicle:local
-#   docker/build_runtime.sh --test                        # test and build all four
+#   docker/build_runtime.sh --test                        # test and build all five
+#   docker/build_runtime.sh setup                         # castor-setup:local from setups/ACTIVE
 #   docker/build_runtime.sh --push --tag main system      # needs `docker login ghcr.io`
 set -euo pipefail
 # shellcheck source=docker/buildx_common.sh
@@ -46,10 +48,10 @@ while [ $# -gt 0 ]; do
         --test) test=1; shift ;;
         -h|--help) sed -n '2,26p' "$0" | sed 's/^# \?//'; exit 0 ;;
         -*) die "unknown option '$1' (try --help)" ;;
-        *) castor_check_component "$1"; components+=("$1"); shift ;;
+        *) castor_check_image "$1"; components+=("$1"); shift ;;
     esac
 done
-[ ${#components[@]} -gt 0 ] || components=("${CASTOR_COMPONENTS[@]}")
+[ ${#components[@]} -gt 0 ] || components=("${CASTOR_IMAGES[@]}")
 [ ${#tags[@]} -gt 0 ] || tags=(local)
 if [ "$push" -eq 0 ] && [ -z "$arch_tag" ] && [[ "$platform" == *,* ]]; then
     die "a multi-platform build can't be loaded locally; add --push"
@@ -70,8 +72,15 @@ for c in "${components[@]}"; do
     [[ "$revision" != *-dirty ]] || version="$version-dirty"
     common=(-f "$CASTOR_ROOT/docker/Dockerfile" --platform "$platform" --builder "$builder"
             --provenance=false --sbom=false
-            --build-arg "COMPONENT=$c" --build-arg "CASTOR_REVISION=$revision"
-            --build-arg "CASTOR_VERSION=$version" --build-arg "CASTOR_INTERFACES=$interfaces")
+            --build-arg "CASTOR_REVISION=$revision" --build-arg "CASTOR_VERSION=$version")
+    if [ "$c" = setup ]; then
+        # Labels that name what the image carries, so the dashboard can show it without unpacking it.
+        name=$(tr -d '[:space:]' < "$CASTOR_ROOT/setups/ACTIVE")
+        policy=$(tr -d '[:space:]' < "$CASTOR_ROOT/setups/$name/policies/ACTIVE" 2>/dev/null || true)
+        common+=(--build-arg "CASTOR_SETUP=$name" --build-arg "CASTOR_POLICY=${policy:-none}")
+    else
+        common+=(--build-arg "COMPONENT=$c" --build-arg "CASTOR_INTERFACES=$interfaces")
+    fi
 
     if [ "$cache" -eq 1 ]; then
         # GitHub evicts the Actions cache above 10 GB. A step that is then run again gives the same
@@ -81,7 +90,7 @@ for c in "${components[@]}"; do
                  --cache-from "type=registry,ref=$image:main")
     fi
 
-    if [ "$test" -eq 1 ]; then
+    if [ "$test" -eq 1 ] && [ "$c" != setup ]; then
         say "Testing $c ($platform)"
         docker buildx build "${common[@]}" --target component-test --output type=cacheonly "$CASTOR_ROOT"
     fi

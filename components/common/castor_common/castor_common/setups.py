@@ -4,9 +4,9 @@ In the repo, setups/<name>/ holds setup.yaml (team, airframe, rig, training, run
 package per training run (model.yaml + one ONNX file per team slot) with an ACTIVE file naming the one in use.
 setups/ACTIVE names the setup in use.
 
-In a container there is one setup, already resolved, at /opt/castor/setup (baked into the planning image today, the
-castor-setup image later). /var/lib/castor/setup, mounted read-only, overrides it when it holds a setup.yaml; stack_sim
-mounts the chosen setup there.
+In a container there is one setup, already resolved, at /opt/castor/setup: a volume that the compose service `setup`
+fills from the castor-setup image. /var/lib/castor/setup, mounted read-only, overrides it when it holds a setup.yaml;
+stack_sim mounts the chosen setup there.
 
     castor-setup check [--setups DIR]                  every setup in the repo: schema, team, rig, policies, hashes
     castor-setup list [--setups DIR]
@@ -195,7 +195,7 @@ def load(path: str) -> Setup:
 # ---------------------------------------------------------------- in a container
 
 def find(roots=ROOTS) -> Setup:
-    """The setup of this host: the mounted override when it holds one, else the one baked into the image."""
+    """The setup of this host: the mounted override when it holds one, else the one the setup service copied."""
     for root in roots:
         if os.path.isfile(os.path.join(root, "setup.yaml")):
             return load(root)
@@ -266,6 +266,16 @@ def check(setups_dir: str, assets_config: str | None = None) -> list[str]:
         problems += [f"{n}: {e}" for e in _check_rig(s, assets_config)]
         problems += [f"{n}: {e}" for e in _check_policies(s)]
     return problems
+
+
+def check_dir(path: str) -> list[str]:
+    """Every problem in one setup in the container layout (an `export`, or /opt/castor/setup): its setup.yaml, its
+    policies/ACTIVE and every slot file of its policies (sha256 against model.yaml, no Git LFS pointer)."""
+    try:
+        s = load(path)
+    except SetupError as e:
+        return [str(e)]
+    return [f"{s.name}: {e}" for e in _check_policies(s)]
 
 
 def _check_rig(s: Setup, assets_config: str | None) -> list[str]:
@@ -369,6 +379,8 @@ def main(argv=None) -> int:
     ap.add_argument("--setups", help="the setups folder (default: $CASTOR_SETUPS, else castor-main's setups/)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check", help="check every setup")
+    p = sub.add_parser("check-dir", help="check one setup in the container layout (an export, /opt/castor/setup)")
+    p.add_argument("dir")
     sub.add_parser("list", help="every setup and its policies")
     p = sub.add_parser("show", help="one setup and the parameters its policy gives the runner")
     p.add_argument("spec", nargs="?")
@@ -381,6 +393,12 @@ def main(argv=None) -> int:
     p.add_argument("--all-policies", action="store_true")
     a = ap.parse_args(argv)
     try:
+        if a.cmd == "check-dir":
+            problems = check_dir(a.dir)
+            for msg in problems:
+                print(f"castor-setup: {msg}", file=sys.stderr)
+            print(f"{a.dir}: {len(problems)} problems")
+            return 1 if problems else 0
         d = a.setups or repo_setups_dir()
         if a.cmd == "check":
             problems = check(d, _assets_config(d))

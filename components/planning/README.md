@@ -41,8 +41,8 @@ the simulator's ground truth for the drone instead (stack_sim only).
 `<ns>/planning/status` reports whether it is active, why not, and the goal errors.
 
 The policy is a package of the active setup in [`setups/`](../../setups) at the
-repo root, baked into the planning image at `/opt/castor/setup` and overridable
-by mounting a setup at `/var/lib/castor/setup`; its manifest sets the runner's
+repo root, delivered by the castor-setup image at `/opt/castor/setup` (not in
+the planning image) and overridable by mounting a setup at `/var/lib/castor/setup`; its manifest sets the runner's
 parameters, and the setup's `runner:` settings go on top. See
 [`setups/README.md`](../../setups/README.md). Besides what training did, the
 manifest says how to fly the policy on this airframe (`flight.hpp`): the point

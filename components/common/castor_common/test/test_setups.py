@@ -118,6 +118,18 @@ def test_export_writes_the_container_layout_and_activate_moves_the_pointers(tmp_
     assert setups.get(str(root)).active_policy() == "v2"
 
 
+def test_check_dir_checks_one_exported_setup(tmp_path):
+    root = repo(tmp_path, policies=("v1", "v2"))
+    out = tmp_path / "out"
+    setups.export(str(root), "demo-3/v2", str(out))
+    assert setups.check_dir(str(out)) == []
+    (out / "policies" / "v2" / "policy_1.onnx").write_bytes(b"version https://git-lfs.github.com/spec/v1\n")
+    assert setups.check_dir(str(out)) == ["demo-3: v2: policy_1.onnx is a Git LFS pointer, not the file: run git lfs pull"]
+    (out / "policies" / "ACTIVE").write_text("v9\n")
+    assert any("policies/ACTIVE names 'v9'" in e for e in setups.check_dir(str(out)))
+    assert setups.check_dir(str(tmp_path / "nothing"))[0].startswith("no setup at")
+
+
 @pytest.mark.skipif(not os.path.isfile(os.path.join(REPO_SETUPS, "ACTIVE")), reason="no castor-main setups/ here")
 def test_the_repo_setups_are_consistent():
     assert setups.check(REPO_SETUPS, REPO_ASSETS if os.path.isdir(REPO_ASSETS) else None) == []
