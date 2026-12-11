@@ -112,6 +112,7 @@ public:
     step_scale_ = declare_parameter<double>("setpoint_step_scale", 0.05);
     leash_ = declare_parameter<double>("setpoint_leash", 1.5);
     max_speed_ = declare_parameter<double>("setpoint_max_speed", 0.0);  // <= 0: none
+    action_clip_ = declare_parameter<double>("action_clip", 0.0);       // each action component; <= 0: none
     // Flying it on this airframe (flight.hpp; the model manifest's flight section and policy.point_local).
     point_local_ = vec3_param("policy_point_local").value_or(Vec3{0.0, 0.0, 0.0});
     velocity_filter_s_ = declare_parameter<double>("velocity_filter_s", 0.0);
@@ -599,7 +600,7 @@ private:
       max_limited_speed_ = std::max(max_limited_speed_, speed);
     }
     castor_policy::advance(sp_, {action[0], action[1], action[2]}, point.position, step_scale_, dt, leash_, max_speed_,
-                           gain);
+                           gain, action_clip_);
     leash_steps_ += sp_.leashed ? 1 : 0;
     const Vec3 v{sp_.velocity[0] * velocity_gain_, sp_.velocity[1] * velocity_gain_, sp_.velocity[2] * velocity_gain_};
     filtered_velocity_ = castor_policy::low_pass(filtered_velocity_, v, dt, velocity_filter_s_);
@@ -722,7 +723,7 @@ private:
   std::string step_trigger_{"timer"};
   std::optional<rclcpp::Time> last_payload_stamp_;
   double rate_hz_{50.0}, step_scale_{0.05}, leash_{1.5}, goal_pos_tol_{0.3}, goal_ori_tol_{0.4};
-  double max_speed_{0.0}, velocity_filter_s_{0.0}, velocity_gain_{1.0};
+  double max_speed_{0.0}, action_clip_{0.0}, velocity_filter_s_{0.0}, velocity_gain_{1.0};
   double speed_soft_{0.0}, speed_hard_{0.0}, max_limited_speed_{0.0};
   uint32_t speed_limited_steps_{0};
   std::string own_source_{"localization"};

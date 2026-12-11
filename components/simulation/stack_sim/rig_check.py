@@ -93,6 +93,13 @@ def _close(a, b, tol):
     return len(a) == len(b) and all(abs(float(x) - float(y)) <= tol for x, y in zip(a, b))
 
 
+def _same_turn(model_deg, asset_deg):
+    """Each model angle moved by whole turns to the nearest equivalent of the asset's angle in the same slot."""
+    if not model_deg or len(model_deg) != len(asset_deg) or None in model_deg:
+        return model_deg
+    return [a + ((float(m) - a + 180.0) % 360.0 - 180.0) for m, a in zip(model_deg, asset_deg)]
+
+
 def plan(model: str | None = None, rig_override: str | None = None, rig_overrides=(), vehicle_overrides=(),
          takeoff_override: float | None = None) -> RigPlan:
     model_id, model_dir = resolve_model(model)
@@ -129,7 +136,8 @@ def plan(model: str | None = None, rig_override: str | None = None, rig_override
         ("payload_height", [mrig.get("payload_height")], [rig.payload.height], TOLERANCE_M),
         ("mount_local", mrig.get("mount_local"), list(mount), TOLERANCE_M),
         ("anchors_local", sum(mrig.get("anchors_local") or [], []), sum(anchors, []), TOLERANCE_M),
-        ("drone_yaw_deg", mrig.get("drone_yaw_deg"), yaw_deg, TOLERANCE_DEG),
+        # headings are angles: 358.2 deg and -1.8 deg are the same heading
+        ("drone_yaw_deg", _same_turn(mrig.get("drone_yaw_deg"), yaw_deg), yaw_deg, TOLERANCE_DEG),
     ]
     for key, model_value, asset_value, tol in checks:
         if model_value is None or (isinstance(model_value, list) and None in model_value):
