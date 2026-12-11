@@ -23,7 +23,7 @@ GENERATED_DIR = os.path.join(ASSETS_ROOT, "generated")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(ASSETS_ROOT)))
 # the payload keys a castor-cad physics file sets (PayloadCfg.physics)
 PHYSICS_KEYS = ("mass", "com_offset", "inertia", "anchor_radius", "anchor_height", "anchor_angles_deg",
-                "angle_offset_deg", "anchors", "parts")
+                "angle_offset_deg", "anchors", "parts", "rig_origin")
 
 
 class ConfigError(ValueError):
@@ -157,9 +157,15 @@ class PayloadCfg:
     # them in the rig file as well is an error.
     physics: Optional[str] = None
     # Set by `physics` when its file has the rig and its payload as separate bodies: {"rig": ..., "cargo": ...}, each
-    # {mass, com, inertia} in the payload body frame. The payload latch (release.payload_drop) splits the body into
-    # these two.
+    # {mass, com, inertia} in the payload body frame (the cargo also its outline box {min, max}, when the file gives
+    # it). The payload latch (release.payload_drop) splits the body into these two.
     parts: Optional[dict] = None
+    # Set by `physics`: where the CAD's rig frame (z = 0 under the bottom deck) has its origin, in the body frame.
+    rig_origin: Optional[list] = None
+    # castor-cad's meshes of the rig (payload_rig.py writes meshes/ with meshes.yaml): a folder from the castor-main
+    # root, or absolute. Drawn in place of the disc, visual only (collisions stay the disc and the cargo's box). Needs
+    # `physics`, whose rig frame the meshes are in.
+    meshes: Optional[str] = None
 
 
 @dataclass
@@ -302,6 +308,8 @@ def load_rig(path: str = "payload_rig.yaml", overrides=None) -> RigCfg:
         apply_physics(cfg.payload, load_physics(cfg.payload.physics))
     elif "parts" in (data.get("payload") or {}):
         raise ConfigError("payload.parts is set by payload.physics, not by hand")
+    if cfg.payload.meshes and not cfg.payload.physics:
+        raise ConfigError("payload.meshes needs payload.physics: the meshes are in the CAD's rig frame")
     if cfg.release.payload_drop and not cfg.payload.parts:
         raise ConfigError("release.payload_drop needs payload.physics whose file has the rig and its payload as "
                           "separate bodies")
@@ -339,6 +347,28 @@ def load_physics(path: str) -> dict:
         if body:
             out[key] = {"mass": float(body["mass_kg"]), "com": [float(x) for x in body["center_of_mass_m"]],
                         "inertia": [[float(x) for x in row] for row in body["inertia_kg_m2"]]}
+            if body.get("box_m"):  # the payload's outline, rig frame
+                out[key]["box"] = {k: [float(x) for x in body["box_m"][k]] for k in ("min", "max")}
+    return out
+
+
+def load_meshes(payload: PayloadCfg) -> list:
+    """castor-cad's meshes of the rig: [{path, body ("rig" or "payload"), colour [r, g, b]}], each an STL in metres in
+    the CAD's rig frame (place it at payload.rig_origin in the body frame). Empty without payload.meshes."""
+    if not payload.meshes:
+        return []
+    d = resolve_repo_path(payload.meshes)
+    index = os.path.join(d, "meshes.yaml")
+    if not os.path.isfile(index):
+        raise ConfigError(f"payload.meshes: no meshes.yaml in {payload.meshes} (castor-cad payload_rig.py writes it)")
+    with open(index) as f:
+        data = yaml.safe_load(f) or {}
+    out = []
+    for m in data.get("meshes") or []:
+        path = os.path.join(d, m["file"])
+        if not os.path.isfile(path):
+            raise ConfigError(f"payload.meshes: {m['file']} is listed in meshes.yaml but missing")
+        out.append({"path": path, "body": m.get("body", "rig"), "colour": [float(c) for c in m["colour"]]})
     return out
 
 
@@ -349,11 +379,15 @@ def apply_physics(payload: PayloadCfg, physics: dict):
     payload.com_offset = [0.0, 0.0, 0.0]
     payload.inertia = [list(row) for row in physics["inertia"]]
     payload.anchors = [[a[k] - com[k] for k in range(3)] for a in physics["anchors"]]
+    payload.rig_origin = [-c for c in com]
     if "rig" in physics and "cargo" in physics:
         payload.parts = {key: {"mass": physics[key]["mass"],
                                "com": [physics[key]["com"][k] - com[k] for k in range(3)],
                                "inertia": [list(row) for row in physics[key]["inertia"]]}
                          for key in ("rig", "cargo")}
+        box = physics["cargo"].get("box")
+        if box:
+            payload.parts["cargo"]["box"] = {k: [box[k][i] - com[i] for i in range(3)] for k in ("min", "max")}
 
 
 def to_dict(cfg) -> dict:

@@ -86,6 +86,11 @@ of mass of the rig with its payload, and mass, inertia (the full tensor) and the
 any of them in the rig file as well is an error. Only `radius` and `height`, which say what is drawn, stay in the rig
 file. stack_sim and the training rig both read it.
 
+castor-cad also writes `meshes/` (an STL per body and colour, in the CAD's rig frame, with `meshes.yaml`). With
+`payload.meshes` naming that folder (rig v0.2: `setups/s500-rigv02-3x3m/rig/meshes`, Git LFS) the rig is drawn from
+them instead of the disc, in stack_sim and in training; they are visual only, the collision shapes stay the disc and,
+with the payload latch, the payload's outline box from the physics file.
+
 ## Training rig (castor-training)
 
 ```bash

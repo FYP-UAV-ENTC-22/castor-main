@@ -1,0 +1,172 @@
+# Written by castor-cad/payload_rig.py: what the rig looks like (visual only). Binary STL, metres, rig
+# frame (z = 0 under the bottom deck, x towards rib 0); `body` says which body of physics.yaml it moves with.
+{
+  "source": "castor-cad/payload_rig.py",
+  "latch_points": [
+    0,
+    3,
+    5
+  ],
+  "meshes": [
+    {
+      "file": "payload_1.stl",
+      "body": "payload",
+      "colour": [
+        0.95,
+        0.7,
+        0.35
+      ],
+      "triangles": 12
+    },
+    {
+      "file": "rig_1.stl",
+      "body": "rig",
+      "colour": [
+        0.05,
+        0.05,
+        0.05
+      ],
+      "triangles": 152
+    },
+    {
+      "file": "rig_2.stl",
+      "body": "rig",
+      "colour": [
+        0.05,
+        0.45,
+        0.15
+      ],
+      "triangles": 40
+    },
+    {
+      "file": "rig_3.stl",
+      "body": "rig",
+      "colour": [
+        0.1,
+        0.6,
+        0.55
+      ],
+      "triangles": 2580
+    },
+    {
+      "file": "rig_4.stl",
+      "body": "rig",
+      "colour": [
+        0.15,
+        0.3,
+        0.65
+      ],
+      "triangles": 2664
+    },
+    {
+      "file": "rig_5.stl",
+      "body": "rig",
+      "colour": [
+        0.16,
+        0.17,
+        0.2
+      ],
+      "triangles": 14648
+    },
+    {
+      "file": "rig_6.stl",
+      "body": "rig",
+      "colour": [
+        0.2,
+        0.55,
+        0.85
+      ],
+      "triangles": 12
+    },
+    {
+      "file": "rig_7.stl",
+      "body": "rig",
+      "colour": [
+        0.45,
+        0.2,
+        0.6
+      ],
+      "triangles": 44
+    },
+    {
+      "file": "rig_8.stl",
+      "body": "rig",
+      "colour": [
+        0.62,
+        0.63,
+        0.66
+      ],
+      "triangles": 39128
+    },
+    {
+      "file": "rig_9.stl",
+      "body": "rig",
+      "colour": [
+        0.75,
+        0.75,
+        0.78
+      ],
+      "triangles": 572
+    },
+    {
+      "file": "rig_10.stl",
+      "body": "rig",
+      "colour": [
+        0.75,
+        0.88,
+        0.95
+      ],
+      "triangles": 5840
+    },
+    {
+      "file": "rig_11.stl",
+      "body": "rig",
+      "colour": [
+        0.78,
+        0.62,
+        0.4
+      ],
+      "triangles": 17288
+    },
+    {
+      "file": "rig_12.stl",
+      "body": "rig",
+      "colour": [
+        0.8,
+        0.1,
+        0.12
+      ],
+      "triangles": 2784
+    },
+    {
+      "file": "rig_13.stl",
+      "body": "rig",
+      "colour": [
+        0.85,
+        0.1,
+        0.1
+      ],
+      "triangles": 12
+    },
+    {
+      "file": "rig_14.stl",
+      "body": "rig",
+      "colour": [
+        0.85,
+        0.71,
+        0.5
+      ],
+      "triangles": 14584
+    },
+    {
+      "file": "rig_15.stl",
+      "body": "rig",
+      "colour": [
+        0.95,
+        0.45,
+        0.1
+      ],
+      "triangles": 6400
+    }
+  ]
+}

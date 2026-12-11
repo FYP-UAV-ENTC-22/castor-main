@@ -21,6 +21,7 @@ payload:
   # 135 degrees apart, NOT 120; each cable bar sits 2 degrees off its rib. Changing that means
   # re-spacing the bars in castor-cad and writing physics.yaml again.
   physics: setups/s500-rigv02-3x3m/rig/physics.yaml
+  meshes: setups/s500-rigv02-3x3m/rig/meshes   # castor-cad's parts, drawn in place of the disc (visual only)
   # What is drawn: the frame is a flat disc, two 250 mm decks and 8 ribs out to the rim.
   radius: 0.3002
   height: 0.09                  # decks and ribs; the tall parts are the latches, not the disc
