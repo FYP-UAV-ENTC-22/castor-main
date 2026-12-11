@@ -12,6 +12,9 @@
 #                  The others get :sha-<rev> on the version they are at, so one sha tag always
 #                  names a complete set: that is a release in the dashboard
 #
+# A new image (a new package on GHCR) starts private: after its first push, make it public in
+# the package's settings, or the Pis cannot pull it and the next push to main stops in plan.
+#
 # A published version is never overwritten. Nothing on GHCR is untagged: each platform is pushed
 # as :sha-<rev>-<arch>, the multi-arch index is made from those, builds carry no attestations,
 # and the build cache lives in the GitHub Actions cache.
@@ -82,7 +85,10 @@ jobs:
       - name: Every changed component has a higher VERSION
         env:
           BASE: ${{ github.event_name == 'pull_request' && format('{0}^1', github.sha) || github.event.before }}   # what it merges into
-        run: docker/changed_components.sh --check "$BASE" "$GITHUB_SHA"
+        run: |
+          # After a force push the old main is gone: compare with the first parent instead
+          git rev-parse -q --verify "$BASE^{commit}" >/dev/null || BASE=$(git rev-parse "$GITHUB_SHA^1")
+          docker/changed_components.sh --check "$BASE" "$GITHUB_SHA"
 
   plan:
     runs-on: ubuntu-24.04
@@ -99,10 +105,21 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && format('{0}^1', github.sha) || github.event.before }}   # what it merges into
         run: |
           source docker/buildx_common.sh
-          # 0 if <component>:<tag> is on GHCR, 1 if not; any other answer stops the job
+          git rev-parse -q --verify "$BASE^{commit}" >/dev/null || BASE=$(git rev-parse "$GITHUB_SHA^1")
+          # 0 if <component>:<tag> is on GHCR, 1 if not; any other answer stops the job.
+          # GHCR denies a pull token for a package that was never pushed (DENIED), and asks
+          # for a login for a private one (UNAUTHORIZED).
           published() {
-            local repo="fyp-uav-entc-22/castor-$1" token code
-            token=$(curl -fsS --retry 3 "https://ghcr.io/token?scope=repository:$repo:pull" | jq -r .token)
+            local repo="fyp-uav-entc-22/castor-$1" body token code
+            body=$(curl -sS --retry 3 "https://ghcr.io/token?scope=repository:$repo:pull")
+            token=$(jq -r '.token // empty' <<<"$body")
+            if [ -z "$token" ]; then
+              case "$(jq -r '.errors[0].code // empty' <<<"$body")" in
+                DENIED) echo "castor-$1 is not on GHCR yet" >&2; return 1 ;;
+                UNAUTHORIZED) echo "castor-$1 is private on GHCR: the Pis cannot pull it. Make the package public (package settings, Change visibility)" >&2; exit 1 ;;
+                *) echo "GHCR gave no pull token for $repo: $body" >&2; exit 1 ;;
+              esac
+            fi
             code=$(curl -s --retry 3 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
               -H "Accept: application/vnd.oci.image.index.v1+json" "https://ghcr.io/v2/$repo/manifests/$2")
             case "$code" in 200) return 0 ;; 404) return 1 ;; *) echo "GHCR answered $code for $repo:$2" >&2; exit 1 ;; esac
@@ -193,6 +210,9 @@ jobs:
         run: |
           source docker/buildx_common.sh
           sha="sha-${GITHUB_SHA::12}" version=$(castor_version "$COMPONENT")
+          if docker buildx imagetools inspect "$IMAGE:$version" >/dev/null 2>&1; then
+            echo "$IMAGE:$version is already on GHCR, and a published version is never overwritten" >&2; exit 1
+          fi
           docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:$sha" -t "$IMAGE:main" "$IMAGE:$sha-amd64" "$IMAGE:$sha-arm64"
           docker buildx imagetools inspect "$IMAGE:$version"
 
