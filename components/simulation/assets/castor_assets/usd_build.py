@@ -559,8 +559,8 @@ def author_rig(stage, rig: RigCfg, vinfo: VehicleInfo, layout: G.RigLayout, dron
 
     payload = f"{root}/payload"
     prim = _xform(stage, payload, layout.payload_pos)
-    inertia = G.payload_inertia(rig)
-    _rigid_body(prim, p.mass, p.com_offset, inertia, iterations=iters)
+    diag, axes = G.principal_axes(G.payload_inertia_tensor(rig))
+    _rigid_body(prim, p.mass, p.com_offset, diag, axes, iterations=iters)
     add_mesh_cylinder(stage, f"{payload}/visual", p.radius, p.height, mat=mat("payload"))
     add_cylinder(stage, f"{payload}/collider", p.radius, p.height, "Z", (0, 0, 0), collider=True, guide=True)
     for i, a in enumerate(layout.anchors_local):

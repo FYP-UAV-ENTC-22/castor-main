@@ -16,7 +16,8 @@ The trace says which task it was recorded in and with which settings; these are 
 (source.task, policy.rate_hz and history, training.*), so a package cannot carry another task's trace or a manifest
 that describes other settings than the ones the policy was trained with.
 
-The trace comes from scripts/tools/capture_policy_trace.py in the MARL repo. Run in the castor conda env (numpy,
+The trace comes from scripts/tools/capture_policy_trace.py in castor-training (scripts/package.py writes it into the
+package; older packages have the MARL repo's). Run in the castor conda env or the simulation container (numpy,
 pyyaml, onnxruntime); exits 1 on a mismatch:
 
     python components/planning/tools/check_model.py                       # the ACTIVE policy of setups/ACTIVE

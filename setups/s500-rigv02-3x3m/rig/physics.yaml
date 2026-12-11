@@ -1,0 +1,112 @@
+# Written by castor-cad/payload_rig.py: estimated, not weighed. SI units, rig frame (z = 0 under the bottom
+# deck, x towards rib 0). Copy into castor-main setups/<name>/rig/ for the setup with these latch points.
+{
+  "source": "castor-cad/payload_rig.py",
+  "estimated": true,
+  "assumptions": "assumed: ply 0.60 g/cm3, ABS 1.05 x 0.9 fill, TPU 1.2 x 0.4 fill, bought parts from datasheets; nothing weighed",
+  "solenoid": "jf0530",
+  "latch_points": [
+    0,
+    3,
+    5
+  ],
+  "anchor_angles_deg": [
+    -2.005,
+    132.995,
+    222.995
+  ],
+  "anchors_m": [
+    [
+      0.3,
+      -0.0105,
+      0.044
+    ],
+    [
+      -0.20471,
+      0.21956,
+      0.044
+    ],
+    [
+      -0.21956,
+      -0.20471,
+      0.044
+    ]
+  ],
+  "bodies": {
+    "rig": {
+      "mass_kg": 1.038,
+      "center_of_mass_m": [
+        -0.01025,
+        -0.00213,
+        0.02863
+      ],
+      "inertia_kg_m2": [
+        [
+          0.01738861,
+          7.883e-05,
+          0.00010994
+        ],
+        [
+          7.883e-05,
+          0.02247699,
+          2.428e-05
+        ],
+        [
+          0.00010994,
+          2.428e-05,
+          0.03853519
+        ]
+      ]
+    },
+    "payload": {
+      "mass_kg": 1.0,
+      "center_of_mass_m": [
+        -0.0,
+        -0.0,
+        -0.0732
+      ],
+      "inertia_kg_m2": [
+        [
+          0.00246667,
+          -0.0,
+          -0.0
+        ],
+        [
+          -0.0,
+          0.00246667,
+          0.0
+        ],
+        [
+          -0.0,
+          0.0,
+          0.00326667
+        ]
+      ]
+    },
+    "rig_with_payload": {
+      "mass_kg": 2.038,
+      "center_of_mass_m": [
+        -0.00522,
+        -0.00108,
+        -0.02133
+      ],
+      "inertia_kg_m2": [
+        [
+          0.02513922,
+          6.774e-05,
+          0.00064143
+        ],
+        [
+          6.774e-05,
+          0.03027879,
+          0.00013454
+        ],
+        [
+          0.00064143,
+          0.00013454,
+          0.04185764
+        ]
+      ]
+    }
+  }
+}

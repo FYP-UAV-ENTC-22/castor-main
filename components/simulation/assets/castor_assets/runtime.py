@@ -196,7 +196,7 @@ class RigRuntime:
 
         t_newton = np.full(dist.shape, np.nan)
         m = p.mass
-        inertia_body = np.diag(G.payload_inertia(self.rig))
+        inertia_body = G.payload_inertia_tensor(self.rig)
         com_local = np.asarray(p.com_offset, dtype=float)
         g = np.array([0.0, 0.0, -G.GRAVITY])
         rho = max(p.radius, 0.05)
