@@ -5,7 +5,8 @@ castor_policy), replays the package's policy_trace.npz through it and compares e
 
   observation         one 45-value frame per drone, three frames of history, oldest first -> 135 values
   policy action       each slot's ONNX file from model.yaml policy.slots (sha256 checked); its input scaler is inside
-  setpoint            action * step scale added to a persistent position setpoint, the step no longer than
+  setpoint            action (each component clamped to +-flight.action_clip when the manifest has one) * step
+                      scale added to a persistent position setpoint, the step no longer than
                       max speed * dt, velocity = increment / dt, the setpoint kept within the leash of the drone
 
     frame = [payload position (3), payload rotation (9, row-major), one-hot slot (3),
@@ -57,7 +58,7 @@ def check_manifest(manifest, meta):
     policy, training, source = manifest["policy"], manifest.get("training") or {}, manifest.get("source") or {}
     pairs = [("source.task", source.get("task"), "task"), ("policy.history", policy.get("history"), "history_len")]
     pairs += [(f"training.{k}", training.get(k), k) for k in ("setpoint_step_scale", "setpoint_max_speed",
-                                                               "setpoint_leash") if k in training]
+                                                               "setpoint_leash", "action_clip") if k in training]
     ok = True
     for name, value, key in pairs:
         if key not in meta:
@@ -128,15 +129,19 @@ class OnnxPolicy:
 class SetpointIntegrator:
     """The position setpoint of one drone: absolute, persistent, moved by the policy's actions."""
 
-    def __init__(self, step_scale, leash, max_speed, dt=POLICY_DT):
+    def __init__(self, step_scale, leash, max_speed, dt=POLICY_DT, action_clip=None):
         self.step_scale, self.leash, self.dt, self.max_speed = step_scale, leash, dt, max_speed
+        self.action_clip = action_clip or None  # 0 or None: no clamp
         self.position = np.zeros(3)
 
     def seed(self, drone_pos):
         self.position = np.array(drone_pos, dtype=float)
 
     def step(self, action, drone_pos):
-        increment = np.asarray(action, dtype=float) * self.step_scale
+        action = np.asarray(action, dtype=float)
+        if self.action_clip:
+            action = np.clip(action, -self.action_clip, self.action_clip)  # the env's action_clip, per component
+        increment = action * self.step_scale
         if self.max_speed is not None:
             # actions are unbounded: the step scale is only the speed at unit action
             step = max(float(np.linalg.norm(increment)), 1e-9)
@@ -168,7 +173,8 @@ def check(model_dir, trace_path):
     meta = ast.literal_eval(str(t["meta"])) if "meta" in t.files else {}
     ok &= check_manifest(manifest, meta)
     settings = {"step_scale": meta.get("setpoint_step_scale", STEP_SCALE), "leash": meta.get("setpoint_leash", LEASH),
-                "max_speed": meta.get("setpoint_max_speed"), "dt": meta.get("policy_dt", 1.0 / float(policy["rate_hz"]))}
+                "max_speed": meta.get("setpoint_max_speed"), "dt": meta.get("policy_dt", 1.0 / float(policy["rate_hz"])),
+                "action_clip": (manifest.get("flight") or {}).get("action_clip")}
     history, obs_dim = policy["history"], policy["frame_dim"] * policy["history"]
     observations = [Observation(i, n, history) for i in range(n)]
     policies = [OnnxPolicy(os.path.join(model_dir, policy["slots"][i]["file"]), obs_dim) for i in range(n)]
