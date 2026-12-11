@@ -142,7 +142,7 @@ def plan(model: str | None = None, rig_override: str | None = None, rig_override
     # The cables go taut when the mount, straight above where the drone stood, is one cable length from its anchor on
     # the resting payload. Heights from the ground; PX4's take-off height is above home (the body origin on the skids).
     home = geo.spawn_height_on_ground
-    anchor_z = rig.payload.height / 2.0 + anchors[0][2]
+    anchor_z = G.resting_height(rig) + max(a[2] for a in anchors)
     reach = rig.cable.length ** 2 - (layout.horizontal_distance - layout.anchor_radius) ** 2
     taut = anchor_z + math.sqrt(max(reach, 0.0)) - mount[2] - home
     margin = float((sitl.get("takeoff") or {}).get("taut_margin", 0.3))

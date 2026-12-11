@@ -376,17 +376,12 @@ def write(rig_config: str, out_dir: str, overrides=None, vehicle_config=None, ve
     if vehicle_overrides:
         sources["vehicle_overrides"] = list(vehicle_overrides)
     built = build(rig, vehicle, os.path.basename(rig_config), sources)
-    if rig.payload.physics:
-        physics = C.load_physics(rig.payload.physics)
-        if "rig" in physics:
-            # The rig without its payload, in the payload body's frame (whose origin is the centre of mass of the rig
-            # with its payload): what the body becomes when the payload is dropped (castor-training payload drop).
-            com = [physics["rig"]["com"][k] - physics["com"][k] for k in range(3)]
-            built.summary["payload_drop"] = {
-                "mass": physics["rig"]["mass"],
-                "com": [round(x, 6) for x in com],
-                "inertia": physics["rig"]["inertia"],
-            }
+    if rig.payload.parts:
+        # The rig without its payload, in the payload body's frame (whose origin is the centre of mass of the rig with
+        # its payload): what the body becomes when the payload is dropped (castor-training payload drop).
+        part = rig.payload.parts["rig"]
+        built.summary["payload_drop"] = {"mass": part["mass"], "com": [round(x, 6) for x in part["com"]],
+                                         "inertia": part["inertia"]}
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "rig.urdf"), "w") as f:
         f.write(built.urdf)

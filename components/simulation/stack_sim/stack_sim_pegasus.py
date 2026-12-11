@@ -293,18 +293,57 @@ class RobotDomainGroundTruth:
             self.rclpy.shutdown(context=ctx)
 
 
+class RigCommands:
+    """The rig's releases from the command port (UDP 7513, the one `stack_sim.sh rtk` uses), headless or not:
+    `stack_sim.sh drop` drops the payload off the rig (the payload latch, release.payload_drop), `stack_sim.sh cut K
+    [drone|payload]` cuts drone K's cable (a fault, as the GUI keys). step() applies what is due between physics steps
+    and prints each release with its simulated time."""
+
+    def __init__(self, rig_rt, port):
+        self.rig_rt, self.reported = rig_rt, len(rig_rt.events)
+        if port is not None:
+            port.handlers["drop"] = self.drop
+            port.handlers["cut"] = self.cut
+
+    def drop(self, words, t):
+        try:
+            queued = self.rig_rt.request_drop()
+        except ValueError as e:
+            return f"error: {e}"
+        return "ok drop queued" if queued else "error: the payload is already dropped, or its drop is pending"
+
+    def cut(self, words, t):
+        try:
+            k = int(words[0])
+            end = words[1] if len(words) > 1 else "drone"
+            queued = self.rig_rt.request_cut(k - 1, end)
+        except (IndexError, ValueError) as e:
+            return f"error: expected `cut <drone 1..{self.rig_rt.n}> [drone|payload]` ({e})"
+        return f"ok cut queued: drone{k}'s cable at the {end} end" if queued else f"error: drone{k}'s cable is already cut"
+
+    def step(self):
+        """Call from the stepping loop, before world.step()."""
+        self.rig_rt.apply_due_releases()
+        for _t_command, t_applied, cable, end in self.rig_rt.events[self.reported:]:
+            if end == "cargo":
+                print(f"[rig] payload dropped off the rig at t={t_applied:.3f} s", flush=True)
+            else:
+                print(f"[rig] drone{cable + 1}'s cable cut at the {end} end at t={t_applied:.3f} s", flush=True)
+        self.reported = len(self.rig_rt.events)
+
+
 class CableCutKeys:
     """Cut a cable from the keyboard, GUI only, with the Isaac window focused: 1..9 cut drone<k>'s cable at the drone
     end (it stays on the payload), Shift+1..9 at the payload end. A cut is a fault, not the release hardware, so it works
-    whatever the rig's release.location. The key only queues it (RigRuntime.request_cut); step() applies it between
-    physics steps and prints it with its simulated time. A cut is permanent for the run. A distance cable is one joint,
-    so the end only decides which end the drawn cable hangs from."""
+    whatever the rig's release.location. The key only queues it (RigRuntime.request_cut); RigCommands.step() applies it
+    between physics steps and prints it with its simulated time. A cut is permanent for the run. A distance cable is one
+    joint, so the end only decides which end the drawn cable hangs from."""
 
     def __init__(self, rig_rt):
         import carb.input
         import omni.appwindow
 
-        self.rig_rt, self.reported = rig_rt, len(rig_rt.events)
+        self.rig_rt = rig_rt
         self._ci = carb.input
         self._input = carb.input.acquire_input_interface()
         self._keyboard = omni.appwindow.get_default_app_window().get_keyboard()
@@ -320,13 +359,6 @@ class CableCutKeys:
             if not self.rig_rt.request_cut(k - 1, end):
                 print(f"[keys] drone{k}'s cable is already cut")
         return True
-
-    def step(self):
-        """Call from the stepping loop, before world.step()."""
-        self.rig_rt.apply_due_releases()
-        for _t_command, t_applied, cable, end in self.rig_rt.events[self.reported:]:
-            print(f"[keys] cut drone{cable + 1}'s cable at the {end} end at t={t_applied:.3f} s")
-        self.reported = len(self.rig_rt.events)
 
     def close(self):
         if self._sub is not None:
@@ -471,6 +503,10 @@ def main():
                         target=centre, camera_prim_path="/OmniverseKit_Persp")
 
     cut_keys = CableCutKeys(rig_rt) if rig_rt is not None and not args.headless else None
+    rig_commands = RigCommands(rig_rt, team_gnss if team_gnss is not None and team_gnss.sock else None) \
+        if rig_rt is not None else None
+    if rig_rt is not None and rig_rt.h.cargo_latch is not None:
+        print("[stack_sim] payload latch: drop the payload with `stack_sim.sh drop`")
 
     timeline = omni.timeline.get_timeline_interface()
     timeline.play()
@@ -482,8 +518,8 @@ def main():
     wall0, steps = time.perf_counter(), 0
     try:
         while simulation_app.is_running() and (args.duration <= 0 or world.current_time < args.duration):
-            if cut_keys is not None:
-                cut_keys.step()
+            if rig_commands is not None:
+                rig_commands.step()
             render = not args.headless and steps % render_every == 0
             if rig_rt is not None and render:
                 rig_rt.update_visuals()

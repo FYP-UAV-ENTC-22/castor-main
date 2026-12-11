@@ -302,6 +302,20 @@ def payload_inertia(cfg: RigCfg):
     return np.diag(payload_inertia_tensor(cfg)).copy()
 
 
+# The payload latch's cargo (release.payload_drop) is drawn and collides as a cube of this side about its centre of
+# mass: castor-cad's physics file gives no shape for it.
+CARGO_SIDE = 0.10  # m
+
+
+def resting_height(rig: RigCfg) -> float:
+    """Height of the payload body's origin above the ground when the payload rests on it: half the disc, or, with the
+    payload latch, the cargo that hangs below the disc."""
+    bottom = rig.payload.height / 2.0
+    if rig.release.payload_drop and rig.payload.parts:
+        bottom = max(bottom, CARGO_SIDE / 2.0 - rig.payload.parts["cargo"]["com"][2])
+    return bottom
+
+
 def payload_anchors(rig: RigCfg):
     """Each cable's anchor in the payload body frame, [x, y, z], and its azimuth (rad), one per drone.
 

@@ -76,6 +76,8 @@ class TeamGnss:
         self.common = {k: self._draw(k, "common") for k in profiles}      # shared by receivers in the same fix
         self.common_t = {k: 0.0 for k in profiles}
         self.sock = None
+        # other commands the same port answers: name -> fn(args, t) -> answer (stack_sim_pegasus.py adds drop and cut)
+        self.handlers = {}
         if port:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             try:
@@ -132,8 +134,10 @@ class TeamGnss:
 
     def command(self, line: str, t: float) -> str:
         words = line.split()
+        if words and words[0] in self.handlers:
+            return self.handlers[words[0]](words[1:], t)
         if not words or words[0] != "rtk":
-            return "error: expected `rtk [<fix> [drone ...]]`"
+            return "error: expected `rtk [<fix> [drone ...]]`" + "".join(f" or `{w} ...`" for w in self.handlers)
         if len(words) > 1:
             try:
                 changed = self.set(words[1], [int(w) for w in words[2:]])

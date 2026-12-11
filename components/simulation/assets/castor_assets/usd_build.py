@@ -41,6 +41,7 @@ COLORS = {
     "rod": ((0.55, 0.55, 0.58), 0.3, 0.9),
     "release": ((0.95, 0.55, 0.05), 0.5, 0.0),
     "payload": ((0.95, 0.70, 0.12), 0.55, 0.0),
+    "cargo": ((0.55, 0.36, 0.20), 0.8, 0.0),
     "anchor": ((0.6, 0.6, 0.62), 0.3, 0.9),
     "cable": ((0.92, 0.92, 0.88), 0.8, 0.0),
     "ground": ((0.40, 0.40, 0.45), 0.9, 0.0),
@@ -496,6 +497,8 @@ class RigHandles:
     cables: list
     release_ends: tuple  # which ends have a releasable mechanism
     root: str
+    cargo: str = None  # release.payload_drop: the payload's own body, on the latch
+    cargo_latch: str = None  # the fixed joint that holds it to the rig until the drop
 
 
 def _ball_joint(stage, path, body0, body1, pos0, pos1, rot0=(1, 0, 0, 0), rot1=(1, 0, 0, 0), damping=0.0,
@@ -559,8 +562,16 @@ def author_rig(stage, rig: RigCfg, vinfo: VehicleInfo, layout: G.RigLayout, dron
 
     payload = f"{root}/payload"
     prim = _xform(stage, payload, layout.payload_pos)
-    diag, axes = G.principal_axes(G.payload_inertia_tensor(rig))
-    _rigid_body(prim, p.mass, p.com_offset, diag, axes, iterations=iters)
+    # With the payload latch (release.payload_drop) this body is the rig alone and the payload ("cargo") its own body,
+    # held by a fixed joint; together they have the mass, centre of mass and inertia of the rig with its payload.
+    latch = p.parts if rig.release.payload_drop else None
+    if latch:
+        part = latch["rig"]
+        diag, axes = G.principal_axes(np.asarray(part["inertia"], dtype=float))
+        _rigid_body(prim, part["mass"], part["com"], diag, axes, iterations=iters)
+    else:
+        diag, axes = G.principal_axes(G.payload_inertia_tensor(rig))
+        _rigid_body(prim, p.mass, p.com_offset, diag, axes, iterations=iters)
     add_mesh_cylinder(stage, f"{payload}/visual", p.radius, p.height, mat=mat("payload"))
     add_cylinder(stage, f"{payload}/collider", p.radius, p.height, "Z", (0, 0, 0), collider=True, guide=True)
     for i, a in enumerate(layout.anchors_local):
@@ -652,7 +663,25 @@ def author_rig(stage, rig: RigCfg, vinfo: VehicleInfo, layout: G.RigLayout, dron
                          rot1=_quat_mul(_quat_conj(q_drone), q_seg), damping=c.joint_damping, exclude=True)
         cables.append(CableHandles(i, "rope", body, str(jd.GetPath()), str(jp.GetPath()), segs,
                                    rope if n >= 2 else None, segment_length=seg_len))
-    return RigHandles(layout, payload, cables, release_ends, root)
+    cargo = cargo_latch = None
+    if latch:
+        part = latch["cargo"]
+        cargo = f"{root}/cargo"
+        cprim = _xform(stage, cargo, layout.payload_pos)
+        diag, axes = G.principal_axes(np.asarray(part["inertia"], dtype=float))
+        _rigid_body(cprim, part["mass"], part["com"], diag, axes, iterations=iters)
+        add_box(stage, f"{cargo}/visual", [G.CARGO_SIDE] * 3, part["com"], mat=mat("cargo"))
+        add_box(stage, f"{cargo}/collider", [G.CARGO_SIDE] * 3, part["com"], collider=True, guide=True)
+        # the two bodies overlap where the cargo sits in its latch: they never collide with each other, held or dropped
+        UsdPhysics.FilteredPairsAPI.Apply(stage.GetPrimAtPath(payload)).CreateFilteredPairsRel().AddTarget(Sdf.Path(cargo))
+        cargo_latch = f"{root}/cargo_latch"
+        joint = UsdPhysics.FixedJoint.Define(stage, cargo_latch)
+        joint.CreateBody0Rel().SetTargets([Sdf.Path(payload)])
+        joint.CreateBody1Rel().SetTargets([Sdf.Path(cargo)])
+        joint.CreateLocalPos0Attr(Gf.Vec3f(0.0, 0.0, 0.0))  # both bodies' origins are the same point
+        joint.CreateLocalPos1Attr(Gf.Vec3f(0.0, 0.0, 0.0))
+        joint.CreateExcludeFromArticulationAttr(True)
+    return RigHandles(layout, payload, cables, release_ends, root, cargo, cargo_latch)
 
 
 def place_segment(prim, p0, p1):
@@ -690,7 +719,7 @@ def grounded_layout(rig: RigCfg, vinfo: VehicleInfo, layout: G.RigLayout, cables
     if cables and rig.cable.model != "distance":
         raise ConfigError(f"a grounded rig needs cable.model=distance (got {rig.cable.model!r}): rope segments are "
                           f"authored straight, so they cannot start slack")
-    lift = np.array([0.0, 0.0, rig.payload.height / 2.0 + 0.002 - layout.payload_pos[2]])
+    lift = np.array([0.0, 0.0, G.resting_height(rig) + 0.002 - layout.payload_pos[2]])
     drone_pos = [np.array([p[0], p[1], vinfo.spawn_height_on_ground]) for p in layout.drone_pos]
     mounts_world = [p + G.rot_z(yaw) @ np.asarray(m, dtype=float)
                     for p, yaw, m in zip(drone_pos, layout.drone_yaw, layout.mounts_local)]

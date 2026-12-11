@@ -36,3 +36,7 @@ mount:
 cable:
   model: distance
   length: 3.0                   # as the S500 task was trained; the real rope is not cut yet
+
+release:
+  location: both                # cable releases at both ends, as payload_rig.yaml
+  payload_drop: true            # the payload latch: the payload drops off the rig (`stack_sim.sh drop`)

@@ -23,7 +23,7 @@ GENERATED_DIR = os.path.join(ASSETS_ROOT, "generated")
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(ASSETS_ROOT)))
 # the payload keys a castor-cad physics file sets (PayloadCfg.physics)
 PHYSICS_KEYS = ("mass", "com_offset", "inertia", "anchor_radius", "anchor_height", "anchor_angles_deg",
-                "angle_offset_deg", "anchors")
+                "angle_offset_deg", "anchors", "parts")
 
 
 class ConfigError(ValueError):
@@ -156,6 +156,10 @@ class PayloadCfg:
     # payload, and mass, com_offset, inertia and the anchors come from the file: setting any of
     # them in the rig file as well is an error.
     physics: Optional[str] = None
+    # Set by `physics` when its file has the rig and its payload as separate bodies: {"rig": ..., "cargo": ...}, each
+    # {mass, com, inertia} in the payload body frame. The payload latch (release.payload_drop) splits the body into
+    # these two.
+    parts: Optional[dict] = None
 
 
 @dataclass
@@ -190,6 +194,9 @@ class CableCfg:
 class ReleaseCfg:
     location: str = "both"  # none | drone | payload | both
     actuation_delay: float = 0.0
+    # The payload latch (castor-cad): the payload hangs from the rig on its own latch and can drop off it while the rig
+    # flies on. Needs payload.physics with the rig and the payload as separate bodies (payload.parts).
+    payload_drop: bool = False
 
 
 @dataclass
@@ -293,6 +300,11 @@ def load_rig(path: str = "payload_rig.yaml", overrides=None) -> RigCfg:
             raise ConfigError(f"payload.{', payload.'.join(given)}: given by payload.physics "
                               f"({cfg.payload.physics}); remove them from the rig file")
         apply_physics(cfg.payload, load_physics(cfg.payload.physics))
+    elif "parts" in (data.get("payload") or {}):
+        raise ConfigError("payload.parts is set by payload.physics, not by hand")
+    if cfg.release.payload_drop and not cfg.payload.parts:
+        raise ConfigError("release.payload_drop needs payload.physics whose file has the rig and its payload as "
+                          "separate bodies")
     validate_rig(cfg)
     return cfg
 
@@ -321,10 +333,12 @@ def load_physics(path: str) -> dict:
         raise ConfigError(f"payload.physics: {path}: centre of mass, inertia rows and anchors need three numbers")
     out = {"mass": mass, "com": com, "inertia": inertia, "anchors": anchors,
            "latch_points": data.get("latch_points"), "estimated": bool(data.get("estimated", True))}
-    rig = data["bodies"].get("rig")
-    if rig:  # the rig without its payload: what is left when the payload is dropped
-        out["rig"] = {"mass": float(rig["mass_kg"]), "com": [float(x) for x in rig["center_of_mass_m"]],
-                      "inertia": [[float(x) for x in row] for row in rig["inertia_kg_m2"]]}
+    # the rig without its payload, and the payload: the two bodies the payload latch holds together
+    for key, name in (("rig", "rig"), ("cargo", "payload")):
+        body = data["bodies"].get(name)
+        if body:
+            out[key] = {"mass": float(body["mass_kg"]), "com": [float(x) for x in body["center_of_mass_m"]],
+                        "inertia": [[float(x) for x in row] for row in body["inertia_kg_m2"]]}
     return out
 
 
@@ -335,6 +349,11 @@ def apply_physics(payload: PayloadCfg, physics: dict):
     payload.com_offset = [0.0, 0.0, 0.0]
     payload.inertia = [list(row) for row in physics["inertia"]]
     payload.anchors = [[a[k] - com[k] for k in range(3)] for a in physics["anchors"]]
+    if "rig" in physics and "cargo" in physics:
+        payload.parts = {key: {"mass": physics[key]["mass"],
+                               "com": [physics[key]["com"][k] - com[k] for k in range(3)],
+                               "inertia": [list(row) for row in physics[key]["inertia"]]}
+                         for key in ("rig", "cargo")}
 
 
 def to_dict(cfg) -> dict:
