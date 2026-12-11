@@ -302,8 +302,8 @@ def payload_inertia(cfg: RigCfg):
     return np.diag(payload_inertia_tensor(cfg)).copy()
 
 
-# The payload latch's cargo (release.payload_drop) is drawn and collides as a cube of this side about its centre of
-# mass: castor-cad's physics file gives no shape for it.
+# The payload latch's cargo (release.payload_drop) collides as its CAD outline box when castor-cad's physics file gives
+# one, else as a cube of this side about its centre of mass.
 CARGO_SIDE = 0.10  # m
 
 
@@ -312,8 +312,18 @@ def resting_height(rig: RigCfg) -> float:
     payload latch, the cargo that hangs below the disc."""
     bottom = rig.payload.height / 2.0
     if rig.release.payload_drop and rig.payload.parts:
-        bottom = max(bottom, CARGO_SIDE / 2.0 - rig.payload.parts["cargo"]["com"][2])
+        bottom = max(bottom, -cargo_box(rig)[0][2])
     return bottom
+
+
+def cargo_box(rig: RigCfg):
+    """The payload latch's cargo as a box, (min, max) corners in the payload body frame: its CAD outline when the
+    physics file gives one, else a CARGO_SIDE cube about its centre of mass."""
+    cargo = rig.payload.parts["cargo"]
+    if cargo.get("box"):
+        return np.asarray(cargo["box"]["min"], dtype=float), np.asarray(cargo["box"]["max"], dtype=float)
+    c = np.asarray(cargo["com"], dtype=float)
+    return c - CARGO_SIDE / 2.0, c + CARGO_SIDE / 2.0
 
 
 def payload_anchors(rig: RigCfg):

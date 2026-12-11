@@ -1,3 +1,4 @@
-# Policy files are Git LFS objects (setups/README.md). Run `git lfs install` once, and `git lfs pull` after a clone.
+# Policy files and rig meshes are Git LFS objects (setups/README.md). Run `git lfs install` once, and `git lfs pull` after a clone.
 setups/**/*.onnx filter=lfs diff=lfs merge=lfs -text
 setups/**/*.npz filter=lfs diff=lfs merge=lfs -text
+setups/**/*.stl filter=lfs diff=lfs merge=lfs -text

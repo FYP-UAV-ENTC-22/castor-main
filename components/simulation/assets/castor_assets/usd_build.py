@@ -19,10 +19,10 @@ import os
 from dataclasses import dataclass, field, replace
 
 import numpy as np
-from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade
+from pxr import Gf, PhysxSchema, Sdf, Usd, UsdGeom, UsdLux, UsdPhysics, UsdShade, Vt
 
 from . import geometry as G
-from .config import ConfigError, RigCfg, VehicleCfg, to_dict
+from .config import ConfigError, RigCfg, VehicleCfg, load_meshes, to_dict
 
 COLORS = {
     "carbon": ((0.035, 0.035, 0.04), 0.35, 0.0),
@@ -199,6 +199,38 @@ def add_capsule(stage, path, radius, height, axis="Z", pos=(0, 0, 0), quat=(1, 0
     g.CreateExtentAttr(_axis_extent(axis, radius, height / 2 + radius))
     set_pose(g.GetPrim(), pos, quat)
     return _finish(g, mat, collider, guide)
+
+
+def read_stl(path):
+    """A binary STL (castor-cad writes them): (points (n, 3), triangle vertex indices (m, 3)), duplicate corners merged."""
+    with open(path, "rb") as f:
+        data = f.read()
+    if len(data) < 84:
+        raise ConfigError(f"{path}: not a binary STL")
+    count = int(np.frombuffer(data, dtype="<u4", count=1, offset=80)[0])
+    if len(data) != 84 + 50 * count:
+        raise ConfigError(f"{path}: not a binary STL ({count} triangles in the header, {len(data)} bytes)")
+    rows = np.frombuffer(data, dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), count=count,
+                         offset=84)
+    corners = rows["v"].reshape(-1, 3)
+    points, index = np.unique(corners, axis=0, return_inverse=True)
+    return points, index.reshape(-1, 3)
+
+
+def add_stl(stage, path, stl_path, pos=(0, 0, 0), color=None):
+    """Visual mesh from a binary STL, flat-shaded, coloured `color` (r, g, b)."""
+    points, tris = read_stl(stl_path)
+    mesh = UsdGeom.Mesh.Define(stage, path)
+    mesh.CreatePointsAttr(Vt.Vec3fArray.FromNumpy(points.astype(np.float32)))
+    mesh.CreateFaceVertexCountsAttr(Vt.IntArray.FromNumpy(np.full(len(tris), 3, dtype=np.int32)))
+    mesh.CreateFaceVertexIndicesAttr(Vt.IntArray.FromNumpy(tris.astype(np.int32).ravel()))
+    mesh.CreateSubdivisionSchemeAttr(UsdGeom.Tokens.none)
+    lo, hi = points.min(axis=0), points.max(axis=0)
+    mesh.CreateExtentAttr([Gf.Vec3f(*map(float, lo)), Gf.Vec3f(*map(float, hi))])
+    set_pose(mesh.GetPrim(), pos)
+    if color is not None:
+        mesh.CreateDisplayColorAttr([Gf.Vec3f(*map(float, color))])
+    return mesh.GetPrim()
 
 
 def add_mesh_cylinder(stage, path, radius, height, segments=64, pos=(0, 0, 0), mat=None):
@@ -572,7 +604,12 @@ def author_rig(stage, rig: RigCfg, vinfo: VehicleInfo, layout: G.RigLayout, dron
     else:
         diag, axes = G.principal_axes(G.payload_inertia_tensor(rig))
         _rigid_body(prim, p.mass, p.com_offset, diag, axes, iterations=iters)
-    add_mesh_cylinder(stage, f"{payload}/visual", p.radius, p.height, mat=mat("payload"))
+    meshes = load_meshes(p)
+    if meshes:  # castor-cad's rig as it is drawn; with the payload latch, the cargo's own meshes go on the cargo
+        for k, m in enumerate(x for x in meshes if x["body"] == "rig" or not latch):
+            add_stl(stage, f"{payload}/cad{k}", m["path"], p.rig_origin, m["colour"])
+    else:
+        add_mesh_cylinder(stage, f"{payload}/visual", p.radius, p.height, mat=mat("payload"))
     add_cylinder(stage, f"{payload}/collider", p.radius, p.height, "Z", (0, 0, 0), collider=True, guide=True)
     for i, a in enumerate(layout.anchors_local):
         add_sphere(stage, f"{payload}/anchor{i}", 0.008, a, mat=mat("anchor"))
@@ -670,8 +707,14 @@ def author_rig(stage, rig: RigCfg, vinfo: VehicleInfo, layout: G.RigLayout, dron
         cprim = _xform(stage, cargo, layout.payload_pos)
         diag, axes = G.principal_axes(np.asarray(part["inertia"], dtype=float))
         _rigid_body(cprim, part["mass"], part["com"], diag, axes, iterations=iters)
-        add_box(stage, f"{cargo}/visual", [G.CARGO_SIDE] * 3, part["com"], mat=mat("cargo"))
-        add_box(stage, f"{cargo}/collider", [G.CARGO_SIDE] * 3, part["com"], collider=True, guide=True)
+        lo, hi = G.cargo_box(rig)
+        size, centre = list(hi - lo), list((hi + lo) / 2.0)
+        cargo_meshes = [m for m in meshes if m["body"] == "payload"]
+        for k, m in enumerate(cargo_meshes):
+            add_stl(stage, f"{cargo}/cad{k}", m["path"], p.rig_origin, m["colour"])
+        if not cargo_meshes:
+            add_box(stage, f"{cargo}/visual", size, centre, mat=mat("cargo"))
+        add_box(stage, f"{cargo}/collider", size, centre, collider=True, guide=True)
         # the two bodies overlap where the cargo sits in its latch: they never collide with each other, held or dropped
         UsdPhysics.FilteredPairsAPI.Apply(stage.GetPrimAtPath(payload)).CreateFilteredPairsRel().AddTarget(Sdf.Path(cargo))
         cargo_latch = f"{root}/cargo_latch"
