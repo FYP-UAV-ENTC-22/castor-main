@@ -25,8 +25,9 @@ help:
 	@echo "  make <component>-dev-shell    shell in it"
 	@echo "  make <component>-dev-logs | -dev-down"
 	@echo "  make <component>-image        build the runtime image (castor-<component>:local)"
-	@echo "  make images                   all four runtime images"
-	@echo "  make images-test              colcon tests for all four, then the images"
+	@echo "  make images                   the four runtime images and castor-setup"
+	@echo "  make images-test              colcon tests for all four, then the five images"
+	@echo "  make setup-image              castor-setup:local only (setups/ACTIVE and its policy)"
 	@echo "  make versions                 which components this branch changes, and which VERSION files to raise"
 	@echo "  make stack-up | stack-down | stack-logs | stack-ps"
 	@echo "                                the production compose stack on this machine, with"
@@ -64,13 +65,15 @@ $(1)-image:
 endef
 $(foreach c,$(COMPONENTS),$(eval $(call dev_rules,$(c))))
 
-.PHONY: images images-test versions
+.PHONY: images images-test setup-image versions
 versions:
 	@docker/changed_components.sh --check
 images:
 	docker/build_runtime.sh
 images-test:
 	docker/build_runtime.sh --test
+setup-image:
+	docker/build_runtime.sh setup
 
 # ------------------------------------------------------------- the production stack, locally
 .PHONY: stack-up stack-down stack-logs stack-ps

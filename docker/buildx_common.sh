@@ -7,6 +7,9 @@ CASTOR_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # account that owns them, so the namespace is the org; override for a fork.
 CASTOR_REGISTRY="${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}"
 CASTOR_COMPONENTS=(vehicle localization planning system)
+# Every image CI publishes and a release pins: the four components and castor-setup (the active setup and its
+# policy, setups/README.md). castor-setup is not a ROS component: no dev image, no colcon tests.
+CASTOR_IMAGES=("${CASTOR_COMPONENTS[@]}" setup)
 CASTOR_BUILDER="${CASTOR_BUILDER:-castor}"
 
 die()  { printf '\033[31merror: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -19,21 +22,30 @@ castor_image() { echo "$CASTOR_REGISTRY/castor-$1"; }
 # must be raised then, and a local build is "-dirty" when one is uncommitted. Docs, tests, dev
 # container files, the robot.yaml examples and the simulation never rebuild an onboard image.
 castor_image_inputs() {
+    if [ "$1" = setup ]; then
+        printf '%s\n' setups ':(exclude,glob)setups/**/*.npz' ':(exclude,glob)setups/**/*.md' \
+            components/common/castor_common/castor_common/__init__.py \
+            components/common/castor_common/castor_common/models.py \
+            components/common/castor_common/castor_common/setups.py .dockerignore
+        return
+    fi
     printf '%s\n' components/common/castor_common components/common/castor_interfaces \
         .devcontainer/common/deps docker/install_component_deps.sh docker/resolve_runtime_deps.sh \
         docker/fastdds_localhost.xml docker/castor_env.sh .dockerignore \
         "components/$1" ".devcontainer/$1/deps"
     case "$1" in
         vehicle) echo docker/sync_px4_msgs.sh ;;      # px4_msgs comes from the PX4-Autopilot pin, in components/vehicle
-        planning) echo setups ;;
     esac
-    printf '%s\n' ':(exclude,glob)**/*.md' ':(exclude,glob)**/test/**' ':(exclude,glob)setups/**/*.npz' \
+    printf '%s\n' ':(exclude,glob)**/*.md' ':(exclude,glob)**/test/**' \
         ':(exclude)components/*/Makefile' ':(exclude)components/*/tools' \
         ':(exclude)components/planning/skrl' ':(exclude)components/planning/MARL_cooperative_aerial_manipulation_ext'
 }
 
-# The Dockerfile without the simulation stage at its end (that image is built by hand).
-castor_runtime_dockerfile() { sed '/^# =* simulation$/,$d'; }
+# The part of the Dockerfile in the four component images: everything above the setup section (the setup
+# and simulation sections come last; the simulation image is built by hand).
+castor_runtime_dockerfile() { sed '/^# =* setup$/,$d'; }
+# The part in the castor-setup image: its base image pin and the setup section.
+castor_setup_dockerfile() { sed -n '/^ARG RUNTIME_IMAGE=/p; /^# =* setup$/,/^# =* simulation$/p'; }
 
 # Git revision baked into an image (and published in each heartbeat); "-dirty" if an input of
 # the component (default: of any component) is not committed.
@@ -50,11 +62,15 @@ castor_revision() {
     echo "$rev"
 }
 
-# A component's version: components/<c>/VERSION, three numbers, raised by hand with every change.
+# An image's version file, relative to the repo: components/<c>/VERSION, or setups/VERSION for castor-setup.
+castor_version_file() { if [ "$1" = setup ]; then echo setups/VERSION; else echo "components/$1/VERSION"; fi; }
+
+# An image's version: three numbers in its version file, raised by hand with every change.
 castor_version() {
-    local v
-    v=$(tr -d '[:space:]' < "$CASTOR_ROOT/components/$1/VERSION") || die "no components/$1/VERSION"
-    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "components/$1/VERSION must be three numbers like 1.0.1; got '$v'"
+    local v f
+    f=$(castor_version_file "$1")
+    v=$(tr -d '[:space:]' < "$CASTOR_ROOT/$f") || die "no $f"
+    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "$f must be three numbers like 1.0.1; got '$v'"
     echo "$v"
 }
 
@@ -72,6 +88,12 @@ castor_remove_if_dangling() {
     [ -z "$(docker image inspect --format '{{join .RepoTags " "}}' "$old" 2>/dev/null)" ] || return 0
     [ -z "$(docker ps -aq --filter "ancestor=$old")" ] || return 0
     docker image rm "$old" >/dev/null 2>&1 && echo "    removed the replaced image ${old:7:12}" || true
+}
+
+castor_check_image() {
+    local c
+    for c in "${CASTOR_IMAGES[@]}"; do [ "$c" = "$1" ] && return 0; done
+    die "unknown image '$1' (expected: ${CASTOR_IMAGES[*]})"
 }
 
 castor_check_component() {

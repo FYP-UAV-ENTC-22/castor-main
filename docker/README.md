@@ -49,6 +49,7 @@ Keep those numbers in step if you change one.
 | `castor-localization` | `castor_localization`: places PX4's estimate in the team's world frame | `localization_launch localization.launch.py` |
 | `castor-planning` | `castor_policy` + ONNX Runtime 1.30.0 | `planning_launch planning.launch.py` |
 | `castor-system` | `castor_supervisor` (YASMIN 6 + BehaviorTree.CPP 4), rosbag2 + MCAP | `system_launch system.launch.py` |
+| `castor-setup` | the active setup and its policy ([setups/README.md](../setups/README.md)); not a ROS component | the compose service `setup`: copies it into the volume mounted at `/opt/castor/setup`, then exits |
 
 Each is published for `linux/amd64` and `linux/arm64` under one tag:
 `ghcr.io/fyp-uav-entc-22/castor-<component>:<version>` (and `:main`, the newest). An amd64
@@ -141,9 +142,11 @@ CI builds a component only when something inside its image changed, and fails th
 PR if its `VERSION` was not raised. `make versions` tells you the same before you
 push. What counts:
 
-- `components/<component>/`, `.devcontainer/<component>/deps/`, and `setups/` for
-  planning: that component alone. The `PX4-Autopilot` pin counts for vehicle
-  (`px4_msgs` is made from it).
+- `components/<component>/`, `.devcontainer/<component>/deps/`: that component
+  alone. The `PX4-Autopilot` pin counts for vehicle (`px4_msgs` is made from it).
+- `setups/`, the setup section of the Dockerfile, and castor_common's `setups.py`
+  and `models.py`: castor-setup, whose version is `setups/VERSION`. A new policy or
+  a promotion raises only that one.
 - `components/common/castor_common`, `castor_interfaces`, the onboard part of the
   Dockerfile and the few files it copies: all four, because all four images
   contain them. Raise all four.

@@ -2,6 +2,9 @@
 # simulator). One ROS graph per host, on the host network:
 #
 #   vehicle, localization, planning, system   CASTOR components (Fast DDS, domain 20, localhost only)
+#   setup                                     copies the castor-setup image's setup (setups/ACTIVE and its
+#                                             policy) into the volume the components read at
+#                                             /opt/castor/setup, then exits
 #   zenoh-config                              renders the bridge config from robot.yaml, then exits
 #   zenoh-bridge                              the only route on or off the host, allow-listed topics only
 #
@@ -16,8 +19,9 @@
 #   CASTOR_ROBOT_CONFIG  default /etc/castor/robot.yaml
 #   CASTOR_RUN_DIR, CASTOR_LOG_DIR, CASTOR_SETUP_DIR
 #                        default /run/castor, /var/log/castor, /var/lib/castor/setup (a setup that
-#                        overrides the image's when it holds a setup.yaml);
-#                        stack_sim gives each simulated robot its own (one project per robot, -p)
+#                        overrides the one in the setup volume when it holds a setup.yaml: stack_sim
+#                        puts each simulated robot's there); stack_sim gives each simulated robot its
+#                        own (one project per robot, -p)
 #   ZENOH_BRIDGE_IMAGE   default ghcr.io/fyp-uav-entc-22/zenoh-bridge-ros2dds:1.10.1, CI's tagged
 #                        mirror of eclipse/zenoh-bridge-ros2dds:1.10.1 (digest pinned in images.yml)
 #
@@ -39,7 +43,19 @@ x-ros-service: &ros-service
     ROS_DOMAIN_ID: "20"
     CASTOR_ROBOT_CONFIG: /etc/castor/robot.yaml
 
+# Every component mounts the setup twice and reads it the same way (castor_common/setups.py):
+# /var/lib/castor/setup when it holds a setup.yaml, else /opt/castor/setup, which the setup service fills.
+volumes:
+  setup:
+
 services:
+  setup:
+    image: ${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}/castor-setup:${CASTOR_TAG:-main}
+    network_mode: none
+    restart: "no"
+    volumes:
+      - setup:/target
+
   zenoh-config:
     image: ${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}/castor-system:${CASTOR_TAG:-main}
     network_mode: host
@@ -79,6 +95,8 @@ services:
       # Whole /dev plus cgroup rules instead of `devices:`, so the container
       # starts with the FC unplugged and sees it when it appears.
       - /dev:/dev
+      - setup:/opt/castor/setup:ro
+      - ${CASTOR_SETUP_DIR:-/var/lib/castor/setup}:/var/lib/castor/setup:ro
     device_cgroup_rules:
       - "c 204:* rmw"   # ttyAMA*  Pi PL011 UARTs (FC on GPIO 14/15)
       - "c 4:64 rmw"    # ttyS0    Pi mini UART
@@ -91,6 +109,8 @@ services:
     volumes:
       - ${CASTOR_ROBOT_CONFIG:-/etc/castor/robot.yaml}:/etc/castor/robot.yaml:ro
       - ${CASTOR_LOG_DIR:-/var/log/castor}:/var/log/castor
+      - setup:/opt/castor/setup:ro
+      - ${CASTOR_SETUP_DIR:-/var/lib/castor/setup}:/var/lib/castor/setup:ro
 
   planning:
     <<: *ros-service
@@ -100,9 +120,15 @@ services:
     ulimits:
       rtprio: 95
       memlock: -1
+    # The policy comes from the setup: start after the copy, and again when a release brings a new one.
+    depends_on:
+      setup:
+        condition: service_completed_successfully
+        restart: true
     volumes:
       - ${CASTOR_ROBOT_CONFIG:-/etc/castor/robot.yaml}:/etc/castor/robot.yaml:ro
       - ${CASTOR_LOG_DIR:-/var/log/castor}:/var/log/castor
+      - setup:/opt/castor/setup:ro
       - ${CASTOR_SETUP_DIR:-/var/lib/castor/setup}:/var/lib/castor/setup:ro
 
   system:
@@ -112,3 +138,5 @@ services:
       - ${CASTOR_ROBOT_CONFIG:-/etc/castor/robot.yaml}:/etc/castor/robot.yaml:ro
       - ${CASTOR_RUN_DIR:-/run/castor}:/run/castor   # the update gate castor-update reads
       - ${CASTOR_LOG_DIR:-/var/log/castor}:/var/log/castor   # MCAP recordings (record:=true)
+      - setup:/opt/castor/setup:ro
+      - ${CASTOR_SETUP_DIR:-/var/lib/castor/setup}:/var/lib/castor/setup:ro

@@ -4,7 +4,8 @@ The team slot (and so the one-hot agent id) comes from robot.yaml's
 team.size / team.index. The policy comes from this host's setup
 (setups/README.md): /var/lib/castor/setup when it holds a setup.yaml
 (mounted, see docker/docker-compose.prod.yml; stack_sim mounts the chosen
-setup there), else the one baked into the image at /opt/castor/setup.
+setup there), else /opt/castor/setup, the volume the setup service fills from
+the castor-setup image.
 `policy:=<id>` flies another policy of that setup, `policy:=<dir>` a package
 directory; empty = the setup's policies/ACTIVE. The policy's model.yaml sets
 the runner's slot file, rate, observation width and flight settings, and the

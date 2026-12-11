@@ -140,6 +140,11 @@ up)
     case "$OWN_STATE" in localization | sim) ;; *) echo "--own-state must be localization or sim" >&2; exit 2 ;; esac
     echo "==> policy $MODEL_ID ($MODEL_DIR), rig $RIG, $DRONES drones, take-off height $TAKEOFF_HEIGHT m"
     echo "==> world datum $DATUM, drone state from $OWN_STATE"
+    # Each robot's stack runs the setup service as on a Pi (its copy is overridden by the setup exported below), so
+    # its image must exist: a local tag is never on GHCR.
+    if [ "$TAG" = local ] && ! docker image inspect "${CASTOR_REGISTRY:-ghcr.io/fyp-uav-entc-22}/castor-setup:local" >/dev/null 2>&1; then
+        echo "no castor-setup:local image: run docker/build_runtime.sh setup (seconds), or make images" >&2; exit 2
+    fi
     # Stacks from an earlier run (their bridges mount run/ directories that are about to be replaced).
     [ -d "$STATE" ] && "$0" down >/dev/null 2>&1 || true
     rm -rf "$STATE"; mkdir -p "$STATE/gcs/run"

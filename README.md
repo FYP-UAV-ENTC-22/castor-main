@@ -121,7 +121,7 @@ from one mounted file, `/etc/castor/robot.yaml`; see
 
 ```bash
 make help                 # every target
-make images-test          # build and test the four images locally
+make images-test          # build and test the four images and castor-setup locally
 make stack-up             # run them here, against docker/robot.laptop.yaml
 make versions             # which components your branch changes, and which VERSION files to raise
 ```
