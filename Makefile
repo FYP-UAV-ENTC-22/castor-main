@@ -102,6 +102,7 @@ export CASTOR_SIM_IMAGE := $(SIM_IMAGE)
 SIM_COMPOSE := docker compose -f docker/docker-compose.sim.yml
 SIM_EXEC := $(SIM_COMPOSE) exec simulation
 MARL_DIR := components/planning/MARL_cooperative_aerial_manipulation_ext
+TRAIN_DIR := components/simulation/castor-training
 .PHONY: sim-image sim-push sim-pull sim-up sim-shell sim-down sim-gui sim-px4 sim-train-smoke sim-pegasus-ros2 sim-own dds-shm-clean
 sim-image:
 	docker/build_simulation.sh
@@ -125,9 +126,11 @@ sim-px4: sim-up
 	$(SIM_EXEC) bash -c 'source /opt/px4-venv/bin/activate && cd components/vehicle/PX4-Autopilot && git config --global --add safe.directory "*" && make px4_sitl_default && make px4_sitl_raptor'; \
 	  s=$$?; $(MAKE) --no-print-directory sim-own; exit $$s
 # Three MAPPO iterations on the flycrane hover task (about a minute once shaders are cached).
+# castor-training's task with setups/ACTIVE's thresholds, 3 iterations (about a minute)
 sim-train-smoke: sim-up
-	$(SIM_COMPOSE) exec -w /home/ws/$(MARL_DIR) simulation /isaac-sim/python.sh scripts/skrl/train.py \
-	  --task=Isaac-flycrane-payload-decentralized-hovering-v0 --headless --num_envs=8 --max_iterations=3 --seed=42 --algorithm=MAPPO; \
+	$(SIM_COMPOSE) exec -w /home/ws/$(TRAIN_DIR) -e PYTHONPATH=/home/ws/$(TRAIN_DIR)/source/castor_training simulation \
+	  /isaac-sim/python.sh scripts/train.py --task=Castor-S500-PX4-Hover-v0 --setup active --headless --num_envs=8 \
+	  --max_iterations=3 --seed=42 --algorithm=MAPPO; \
 	  s=$$?; $(MAKE) --no-print-directory sim-own; exit $$s
 # stack_sim's simulator: px4_sitl.yaml's rig (else the rig POLICY=<setup>[/<policy>] was trained on, default the
 # ACTIVE policy of setups/ACTIVE) on the ground, one disarmed PX4 SITL per drone, until the window closes.
