@@ -11,8 +11,8 @@ team:
   payload_fc_id: 9
 airframe: s500.yaml                       # components/simulation/assets/config
 rig:
-  config: payload_rig_v0_2.yaml           # components/simulation/assets/config; later rig/physics.yaml from castor-cad
+  config: payload_rig_v0_2.yaml           # components/simulation/assets/config; its masses and anchors: rig/physics.yaml
   latch_points: [0, 3, 5]                 # castor-cad ribs, every 45 degrees
 training:
-  task: Isaac-castor-s500-px4-payload-decentralized-hovering-v0
+  task: Castor-S500-PX4-Hover-v0
   repo: FYP-UAV-ENTC-22/castor-training

@@ -17,6 +17,8 @@
 #   stack_sim.sh rtk [FIX [DRONE...]]   every drone's (or the listed drones') GNSS receiver to FIX: fixed, float,
 #                                       dgps, 3d, none (px4_sitl.yaml gps.profiles; PX4 gets the fix and its error);
 #                                       no FIX: list each drone's fix
+#   stack_sim.sh drop                   drop the payload off the rig (the payload latch: rig release.payload_drop)
+#   stack_sim.sh cut K [drone|payload]  cut drone K's cable at that end (a fault; the GUI's keys 1..9 do the same)
 #
 # The dashboard's links to the simulated team (castor-dashboard, Real/Simulator set to Simulator and this machine's
 # address), each in its own terminal, after `up` and the simulator; type their commands, Ctrl-C stops:
@@ -60,7 +62,7 @@ COMPOSE=(docker compose -f "$ROOT/docker/docker-compose.prod.yml" -f "$ROOT/dock
 TAG="${CASTOR_TAG:-}" MODEL="" OWN_STATE=localization
 
 cmd="${1:-}"; shift || true
-if [ "$cmd" != goal ] && [ "$cmd" != radio ] && [ "$cmd" != lora ] && [ "$cmd" != rtk ]; then   # those pass theirs on
+if [ "$cmd" != goal ] && [ "$cmd" != radio ] && [ "$cmd" != lora ] && [ "$cmd" != rtk ] && [ "$cmd" != cut ]; then   # those pass theirs on
     while [ $# -gt 0 ]; do
         case "$1" in
             --tag) TAG="$2"; shift 2 ;;
@@ -191,6 +193,9 @@ goal)
     ;;
 rtk)
     exec python3 "$HERE/gnss.py" rtk "$@"     # the simulator has the host's network: its UDP 7513 is ours
+    ;;
+drop | cut)
+    exec python3 "$HERE/gnss.py" "$cmd" "$@"  # the rig's releases, on the simulator's same command port
     ;;
 radio)
     # PX4 SITL runs in the simulation container (host network), so its GCS ports are on this machine's 127.0.0.1.

@@ -98,8 +98,12 @@ launch planning with `policy:=<id>`, and restart the planning container.
 
 ## Adding a policy
 
-Export the trained checkpoint into a new id folder, copy the previous `model.yaml` and update `source`, `policy.slots`
-(with `sha256sum`) and `rig`/`flight` if they changed. Then check the export against its trace and the setup:
+castor-training writes a run's policy package into the setup it trained (`train.py --setup NAME`, then
+`scripts/package.py <run>` in the simulation container): one ONNX file per drone checked against PyTorch, their test
+vectors, `policy_trace.npz` recorded with the run's rig and settings, and `model.yaml` from the run's saved config and
+rig. A package from elsewhere: export the checkpoint into a new id folder, copy the previous `model.yaml` and update
+`source`, `policy.slots` (with `sha256sum`) and `rig`/`flight` if they changed. Then check the export against its
+trace and the setup:
 
 ```bash
 python components/planning/tools/check_model.py SETUP/ID     # needs numpy, pyyaml, onnxruntime

@@ -6,10 +6,14 @@
     python build_assets.py --set num_drones=4 --set cable.model=rope --pin_drones
     python build_assets.py --vset mass.total=1.62            # vehicle override (measured all-up mass)
     python build_assets.py --flycrane --set num_drones=3     # the MARL training asset (flycrane), S500 + rig
+    python build_assets.py --rig payload_rig_v0_2.yaml --training-rig OUT_DIR   # castor-training's articulation
 
 --flycrane writes generated/flycrane_s500_n<N>/: flycrane.urdf (cloned from the ext's flycrane_rod template, so
 the training env finds every body by its usual name), flycrane.usd (Isaac Lab's URDF converter), params.json (S500
 numbers for the ext's controllers, which still hardcode the Falcon's).
+
+--training-rig writes the rig as castor-training trains it (castor_assets/training_rig.py): OUT_DIR/rig.urdf,
+spawn.yaml and rig.yaml. It needs no Isaac Sim; castor-training converts the URDF itself.
 
 Writes generated/s500.usd and generated/rig_<vehicle>_n<N>_<cable>.usd (or --out). Open the rig file in Isaac Sim
 (File > Open) and press Play: with --pin_drones each drone is fixed to the world and the payload hangs; without it
@@ -35,6 +39,7 @@ parser.add_argument("--out", default=None, help="rig USD path; default generated
 parser.add_argument("--pin_drones", action="store_true", help="fix each drone to the world so the payload hangs")
 parser.add_argument("--vehicle_only", action="store_true", help="only write the vehicle USD")
 parser.add_argument("--flycrane", action="store_true", help="build the MARL flycrane training asset instead")
+parser.add_argument("--training-rig", metavar="OUT_DIR", help="write castor-training's articulation (URDF) and stop")
 parser.add_argument("--flycrane_template", default=os.path.join(
     HERE, "../../planning/MARL_cooperative_aerial_manipulation_ext/exts/MARL_mav_carry_ext/MARL_mav_carry_ext/assets/"
     "data/AMR/flycrane_rod_data/flycrane.urdf"), help="one-rod flycrane URDF to clone names and structure from")
@@ -43,6 +48,15 @@ args = parser.parse_args()
 # fail on config mistakes before paying for an Isaac Sim start-up
 rig = C.load_rig(args.rig, args.set)
 vehicle = C.load_vehicle(args.vehicle or rig.vehicle_config, args.vset)
+if args.training_rig:
+    from castor_assets import training_rig as T
+
+    summary = T.write(args.rig, args.training_rig, args.set, args.vehicle, args.vset)
+    print(f"wrote {args.training_rig}: rig.urdf ({summary['links']} links, {summary['joints']} joints), spawn.yaml, "
+          f"rig.yaml\n  {summary['num_drones']} drones, payload {summary['payload']['mass']} kg, cables "
+          f"{summary['cable_length']} m; hover {summary['hover_thrust_per_motor']:.2f} N of "
+          f"{summary['max_thrust_per_motor']} N per motor")
+    sys.exit(0)
 if args.flycrane:
     from castor_assets import flycrane as F
 

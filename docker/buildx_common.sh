@@ -37,7 +37,7 @@ castor_image_inputs() {
         vehicle) echo docker/sync_px4_msgs.sh ;;      # px4_msgs comes from the PX4-Autopilot pin, in components/vehicle
     esac
     printf '%s\n' ':(exclude,glob)**/*.md' ':(exclude,glob)**/test/**' \
-        ':(exclude)components/*/Makefile' ':(exclude)components/*/tools' \
+        ':(exclude)components/*/Makefile' ':(exclude,glob)components/*/tools/**' \
         ':(exclude)components/planning/skrl' ':(exclude)components/planning/MARL_cooperative_aerial_manipulation_ext'
 }
 

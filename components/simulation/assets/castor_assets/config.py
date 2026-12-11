@@ -19,6 +19,11 @@ from . import ASSETS_ROOT
 
 CONFIG_DIR = os.path.join(ASSETS_ROOT, "config")
 GENERATED_DIR = os.path.join(ASSETS_ROOT, "generated")
+# castor-main: components/simulation/assets -> the repository root
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(ASSETS_ROOT)))
+# the payload keys a castor-cad physics file sets (PayloadCfg.physics)
+PHYSICS_KEYS = ("mass", "com_offset", "inertia", "anchor_radius", "anchor_height", "anchor_angles_deg",
+                "angle_offset_deg", "anchors", "parts")
 
 
 class ConfigError(ValueError):
@@ -142,6 +147,19 @@ class PayloadCfg:
     # spacing from angle_offset_deg, which is what training uses. The real rig v0.2 needs this:
     # its cable bars sit at 45 degree steps, so three latches cannot be 120 degrees apart.
     anchor_angles_deg: Optional[list] = None
+    # Where each cable attaches as [x, y, z] in the payload body frame, one per drone. Replaces
+    # anchor_radius, anchor_height and anchor_angles_deg (and angle_offset_deg). Set by `physics`.
+    anchors: Optional[list] = None
+    # A castor-cad physics file (castor-cad payload_rig.py writes physics.yaml): the rig's mass,
+    # centre of mass, inertia and cable anchors, estimated from its CAD. Path from the castor-main
+    # root, or absolute. When set, the body origin is the centre of mass of the rig with its
+    # payload, and mass, com_offset, inertia and the anchors come from the file: setting any of
+    # them in the rig file as well is an error.
+    physics: Optional[str] = None
+    # Set by `physics` when its file has the rig and its payload as separate bodies: {"rig": ..., "cargo": ...}, each
+    # {mass, com, inertia} in the payload body frame. The payload latch (release.payload_drop) splits the body into
+    # these two.
+    parts: Optional[dict] = None
 
 
 @dataclass
@@ -176,6 +194,9 @@ class CableCfg:
 class ReleaseCfg:
     location: str = "both"  # none | drone | payload | both
     actuation_delay: float = 0.0
+    # The payload latch (castor-cad): the payload hangs from the rig on its own latch and can drop off it while the rig
+    # flies on. Needs payload.physics with the rig and the payload as separate bodies (payload.parts).
+    payload_drop: bool = False
 
 
 @dataclass
@@ -271,9 +292,68 @@ def load_vehicle(path: str = "s500.yaml", overrides=None) -> VehicleCfg:
 
 
 def load_rig(path: str = "payload_rig.yaml", overrides=None) -> RigCfg:
-    cfg = _build(RigCfg, apply_overrides(load_yaml(path), overrides), "")
+    data = apply_overrides(load_yaml(path), overrides)
+    cfg = _build(RigCfg, data, "")
+    if cfg.payload.physics:
+        given = sorted(k for k in PHYSICS_KEYS if k in (data.get("payload") or {}))
+        if given:
+            raise ConfigError(f"payload.{', payload.'.join(given)}: given by payload.physics "
+                              f"({cfg.payload.physics}); remove them from the rig file")
+        apply_physics(cfg.payload, load_physics(cfg.payload.physics))
+    elif "parts" in (data.get("payload") or {}):
+        raise ConfigError("payload.parts is set by payload.physics, not by hand")
+    if cfg.release.payload_drop and not cfg.payload.parts:
+        raise ConfigError("release.payload_drop needs payload.physics whose file has the rig and its payload as "
+                          "separate bodies")
     validate_rig(cfg)
     return cfg
+
+
+def resolve_repo_path(path: str) -> str:
+    """A path from the castor-main root (or absolute)."""
+    return path if os.path.isabs(path) else os.path.join(REPO_ROOT, path)
+
+
+def load_physics(path: str) -> dict:
+    """A castor-cad physics file: JSON written as YAML (castor-cad payload_rig.py)."""
+    full = resolve_repo_path(path)
+    if not os.path.isfile(full):
+        raise ConfigError(f"payload.physics: {path} not found (from {REPO_ROOT})")
+    with open(full) as f:
+        data = yaml.safe_load(f) or {}
+    try:
+        body = data["bodies"]["rig_with_payload"]
+        anchors = [[float(x) for x in a] for a in data["anchors_m"]]
+        mass = float(body["mass_kg"])
+        com = [float(x) for x in body["center_of_mass_m"]]
+        inertia = [[float(x) for x in row] for row in body["inertia_kg_m2"]]
+    except (KeyError, TypeError, ValueError) as e:
+        raise ConfigError(f"payload.physics: {path} is not a castor-cad physics file ({e})") from None
+    if len(com) != 3 or len(inertia) != 3 or any(len(r) != 3 for r in inertia) or any(len(a) != 3 for a in anchors):
+        raise ConfigError(f"payload.physics: {path}: centre of mass, inertia rows and anchors need three numbers")
+    out = {"mass": mass, "com": com, "inertia": inertia, "anchors": anchors,
+           "latch_points": data.get("latch_points"), "estimated": bool(data.get("estimated", True))}
+    # the rig without its payload, and the payload: the two bodies the payload latch holds together
+    for key, name in (("rig", "rig"), ("cargo", "payload")):
+        body = data["bodies"].get(name)
+        if body:
+            out[key] = {"mass": float(body["mass_kg"]), "com": [float(x) for x in body["center_of_mass_m"]],
+                        "inertia": [[float(x) for x in row] for row in body["inertia_kg_m2"]]}
+    return out
+
+
+def apply_physics(payload: PayloadCfg, physics: dict):
+    """Move the payload's body origin to the centre of mass from the file and take its mass, inertia and anchors."""
+    com = physics["com"]
+    payload.mass = physics["mass"]
+    payload.com_offset = [0.0, 0.0, 0.0]
+    payload.inertia = [list(row) for row in physics["inertia"]]
+    payload.anchors = [[a[k] - com[k] for k in range(3)] for a in physics["anchors"]]
+    if "rig" in physics and "cargo" in physics:
+        payload.parts = {key: {"mass": physics[key]["mass"],
+                               "com": [physics[key]["com"][k] - com[k] for k in range(3)],
+                               "inertia": [list(row) for row in physics[key]["inertia"]]}
+                         for key in ("rig", "cargo")}
 
 
 def to_dict(cfg) -> dict:
@@ -338,8 +418,21 @@ def validate_rig(r: RigCfg):
                 f"{r.num_drones} drones: give one angle per drone, or null for equal spacing")
         if not all(isinstance(a, (int, float)) for a in r.payload.anchor_angles_deg):
             raise ConfigError("payload.anchor_angles_deg must be numbers, in degrees")
-    if r.payload.inertia is not None and (len(r.payload.inertia) != 3 or min(r.payload.inertia) <= 0):
-        raise ConfigError("payload.inertia must be three positive numbers [ixx, iyy, izz]")
+    if r.payload.inertia is not None:
+        i = r.payload.inertia
+        if len(i) == 3 and all(isinstance(row, (list, tuple)) for row in i):
+            if any(len(row) != 3 for row in i) or any(abs(i[a][b] - i[b][a]) > 1e-9 for a in range(3) for b in range(3)):
+                raise ConfigError("payload.inertia as a matrix must be 3 x 3 and symmetric")
+            if min(i[k][k] for k in range(3)) <= 0:
+                raise ConfigError("payload.inertia must have positive diagonal terms")
+        elif len(i) != 3 or min(i) <= 0:
+            raise ConfigError("payload.inertia must be three positive numbers [ixx, iyy, izz], or a 3 x 3 matrix")
+    if r.payload.anchors is not None:
+        a = r.payload.anchors
+        if len(a) != r.num_drones or any(len(x) != 3 for x in a):
+            raise ConfigError(f"payload.anchors has {len(a)} anchors for {r.num_drones} drones: give [x, y, z] per drone")
+        if r.payload.anchor_angles_deg is not None:
+            raise ConfigError("payload.anchors and payload.anchor_angles_deg both set: give one")
     f = r.formation
     if f.horizontal_distance is None and f.cable_angle_deg is None:
         raise ConfigError("set formation.horizontal_distance or formation.cable_angle_deg")

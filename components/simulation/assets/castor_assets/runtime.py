@@ -15,6 +15,10 @@ request_release() only queues, and apply_due_releases() makes the change.
 Cuts: request_cut() is the same switch as a fault rather than a mechanism, for fault injection while flying: it ignores
 release.location and actuation_delay and goes through the same queue.
 
+Payload drop: with release.payload_drop the payload is its own body ("cargo") on a fixed joint to the rig (the payload
+latch); request_drop() switches that joint off after release.actuation_delay, through the same queue. The tension
+estimate then takes the rig's own mass, centre of mass and inertia.
+
 Tension:
   * newton  (every model): the payload's Newton-Euler equations solved for non-negative tensions along each attached
             cable's direction at its anchor. Exact for massless cables while the payload touches nothing else; with
@@ -63,6 +67,7 @@ class RigRuntime:
         self.model = rig.cable.model
         self.L = rig.cable.length
         self.attached = np.ones((self.n, 2), dtype=bool)  # [drone end, payload end]
+        self.cargo_held = handles.cargo_latch is not None  # the payload latch still holds the payload
         self.pending = []  # [t_apply, cable, end, t_command]
         self.events = []  # (t_command, t_applied, cable, end)
         self.t = 0.0
@@ -70,7 +75,8 @@ class RigRuntime:
         self.mounts_local = np.array(handles.layout.mounts_local)
         self._vis_ops = {}
         self.log = {k: [] for k in ("t", "payload_pos", "payload_quat", "payload_vel", "payload_angvel", "drone_pos",
-                                    "drone_quat", "seg0_pos", "seg0_quat", "segN_pos", "segN_quat", "attached")}
+                                    "drone_quat", "seg0_pos", "seg0_quat", "segN_pos", "segN_quat", "attached",
+                                    "cargo_held")}
 
     # ---------------------------------------------------------------------------------------------------------------
     def initialize(self):
@@ -130,6 +136,18 @@ class RigRuntime:
         self.pending.append([now, cable, end, now])
         return True
 
+    def request_drop(self, t_command: float = None) -> bool:
+        """Command the payload latch: the payload drops off the rig after release.actuation_delay. Raises if the rig has
+        no latch (release.payload_drop); returns False, queueing nothing, if the payload is already dropped or a drop is
+        pending."""
+        if self.h.cargo_latch is None:
+            raise ValueError("this rig has no payload latch: set release.payload_drop (it needs payload.physics)")
+        if not self.cargo_held or any(item[2] == "cargo" for item in self.pending):
+            return False
+        t_command = self._now() if t_command is None else t_command
+        self.pending.append([t_command + self.rig.release.actuation_delay, -1, "cargo", t_command])
+        return True
+
     def apply_due_releases(self, now=None):
         """Apply every queued release whose time has come. Call between physics steps, never from a physics callback."""
         now = self._now() if now is None else now
@@ -140,6 +158,10 @@ class RigRuntime:
                 self.pending.remove(item)
 
     def _apply_release(self, cable, end):
+        if end == "cargo":
+            self.stage.GetPrimAtPath(self.h.cargo_latch).GetAttribute("physics:jointEnabled").Set(False)
+            self.cargo_held = False
+            return
         c = self.h.cables[cable]
         path = c.joint_drone if end == "drone" else c.joint_payload
         self.stage.GetPrimAtPath(path).GetAttribute("physics:jointEnabled").Set(False)
@@ -166,6 +188,7 @@ class RigRuntime:
             L["segN_pos"].append(np.array([p for p, _ in sn]))
             L["segN_quat"].append(np.array([q for _, q in sn]))
         L["attached"].append(self.attached.copy())
+        L["cargo_held"].append(self.cargo_held)
 
     # ---------------------------------------------------------------------------------------------------------------
     def metrics(self):
@@ -195,9 +218,13 @@ class RigRuntime:
             t_spring = np.where((stretch > 0) & attached, np.maximum(f, 0.0), 0.0)
 
         t_newton = np.full(dist.shape, np.nan)
-        m = p.mass
-        inertia_body = np.diag(G.payload_inertia(self.rig))
-        com_local = np.asarray(p.com_offset, dtype=float)
+        # The body the cables pull on: the rig with its payload, or after a drop the rig alone (payload latch).
+        held = (p.mass, G.payload_inertia_tensor(self.rig), np.asarray(p.com_offset, dtype=float))
+        alone = held
+        if p.parts:
+            part = p.parts["rig"]
+            alone = (part["mass"], np.asarray(part["inertia"], dtype=float), np.asarray(part["com"], dtype=float))
+        cargo_held = raw.get("cargo_held", np.ones(len(pp), dtype=bool))
         g = np.array([0.0, 0.0, -G.GRAVITY])
         rho = max(p.radius, 0.05)
         v, w = raw["payload_vel"], raw["payload_angvel"]
@@ -205,6 +232,7 @@ class RigRuntime:
             idx = np.flatnonzero(attached[k])
             if contact[k] or idx.size == 0:
                 continue
+            m, inertia_body, com_local = held if cargo_held[k] else alone
             a = (v[k] - v[k - 1]) / self.dt
             alpha = (w[k] - w[k - 1]) / self.dt
             inertia = R[k] @ inertia_body @ R[k].T

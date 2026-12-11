@@ -7,8 +7,10 @@ Generated USD assets for CASTOR's own hardware, built from YAML so every dimensi
   articulation root, `body`, `rotor0..3` with `joint0..3` in PX4 quad-X order), so Pegasus' `Multirotor` and
   `RaptorBackend` fly it unchanged.
 - **payload rig**: N drones (N >= 1) carrying one cylindrical payload on cables, flycrane-style. Anchors sit at equal
-  spacing around the payload (circumference / N); each cable ties to the centre of a cross rod clamped between the
-  two landing-gear poles, at a configurable height; release mechanisms can sit at either end.
+  spacing around the payload (circumference / N), at angles of their own, or where a castor-cad physics file puts
+  them; each cable ties to the centre of a cross rod clamped between the two landing-gear poles, at a configurable
+  height; release mechanisms can sit at either end.
+- **training rig**: the same rig as one articulation (URDF) for castor-training, from the same config.
 
 | Path | What it is |
 |---|---|
@@ -17,7 +19,8 @@ Generated USD assets for CASTOR's own hardware, built from YAML so every dimensi
 | [`castor_assets/config.py`](castor_assets/config.py) | Typed loading and validation. Unknown keys are errors. |
 | [`castor_assets/geometry.py`](castor_assets/geometry.py) | Frame geometry, mass budget to inertia, formation layout and clearance checks (numpy only). |
 | [`castor_assets/usd_build.py`](castor_assets/usd_build.py) | USD authoring: the S500 asset, the rig (into a live stage or a standalone file). |
-| [`castor_assets/flycrane.py`](castor_assets/flycrane.py) | The MARL training asset (flycrane) for the S500 and this rig, as URDF; S500 numbers for the training controllers. |
+| [`castor_assets/training_rig.py`](castor_assets/training_rig.py) | castor-training's articulation of the rig, as URDF, with its spawn pose and a summary (`build_assets.py --training-rig`). |
+| [`castor_assets/flycrane.py`](castor_assets/flycrane.py) | The MARL extension's training asset (flycrane) for the S500 and this rig; superseded by `training_rig.py`. |
 | [`castor_assets/runtime.py`](castor_assets/runtime.py) | The rig in a running sim: state log, cable tension, distance-cable drawing, release API. |
 | [`build_assets.py`](build_assets.py) | CLI that writes `generated/s500.usd` and a standalone rig file. |
 | `generated/` | Build output, gitignored. Rebuilt on every run of `build_assets.py` or stack_sim's simulator. |
@@ -74,7 +77,29 @@ The layout check rejects formations whose neighbouring rotor discs come closer t
 - The S500's mass budget (1.500 kg all-up) and several dimensions are estimates from photos; the YAML marks which.
   Measure the real airframe and put the numbers in `s500.yaml`.
 
-## Training asset (flycrane)
+## The rig from its CAD (castor-cad physics file)
+
+A rig file can name a physics file that castor-cad's `payload_rig.py` writes (`physics.yaml`): the rig's mass,
+centre of mass, inertia and cable anchors, estimated from its CAD. Set `payload.physics` to its path from the
+castor-main root (rig v0.2: `setups/s500-rigv02-3x3m/rig/physics.yaml`). The payload body's origin is then the centre
+of mass of the rig with its payload, and mass, inertia (the full tensor) and the anchors come from the file; giving
+any of them in the rig file as well is an error. Only `radius` and `height`, which say what is drawn, stay in the rig
+file. stack_sim and the training rig both read it.
+
+## Training rig (castor-training)
+
+```bash
+python build_assets.py --rig payload_rig_v0_2.yaml --training-rig OUT_DIR    # no Isaac Sim needed
+```
+
+writes the rig as castor-training trains it: `rig.urdf` (one articulation rooted at the payload: each cable a
+telescoping link between two ball joints, so it has a maximum length and can go slack, as stack_sim's distance cable
+does), `spawn.yaml` (the joint angles of the spawn pose) and `rig.yaml` (a summary: number of drones, masses, the
+policy package's rig block, and the payload's mass properties without it when the physics file has them). Every
+number comes from the rig file, its vehicle file and the physics file. castor-training's `train.py --setup` calls it
+for the setup's rig; the rig every policy before castor-training was trained on stays frozen in castor-training.
+
+## Training asset (flycrane, MARL extension)
 
 ```bash
 make sim-up

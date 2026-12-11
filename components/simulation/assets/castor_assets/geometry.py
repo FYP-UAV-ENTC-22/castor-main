@@ -287,18 +287,63 @@ class RigLayout:
     hover_throttle_share: float  # per-drone weight incl. payload share / full thrust
 
 
-def payload_inertia(cfg: RigCfg):
+def payload_inertia_tensor(cfg: RigCfg):
+    """The payload's inertia about its centre of mass, body axes, 3 x 3: as given (a diagonal or a full matrix, e.g.
+    from a castor-cad physics file), else a solid cylinder of the payload's size and mass."""
     p = cfg.payload
     if p.inertia is not None:
-        return np.asarray(p.inertia, dtype=float)
-    return np.diag(cylinder_inertia(p.mass, p.radius, p.height, "z"))
+        i = np.asarray(p.inertia, dtype=float)
+        return i if i.shape == (3, 3) else np.diag(i)
+    return cylinder_inertia(p.mass, p.radius, p.height, "z")
+
+
+def payload_inertia(cfg: RigCfg):
+    """The diagonal of payload_inertia_tensor: [ixx, iyy, izz] in body axes (products of inertia dropped)."""
+    return np.diag(payload_inertia_tensor(cfg)).copy()
+
+
+# The payload latch's cargo (release.payload_drop) is drawn and collides as a cube of this side about its centre of
+# mass: castor-cad's physics file gives no shape for it.
+CARGO_SIDE = 0.10  # m
+
+
+def resting_height(rig: RigCfg) -> float:
+    """Height of the payload body's origin above the ground when the payload rests on it: half the disc, or, with the
+    payload latch, the cargo that hangs below the disc."""
+    bottom = rig.payload.height / 2.0
+    if rig.release.payload_drop and rig.payload.parts:
+        bottom = max(bottom, CARGO_SIDE / 2.0 - rig.payload.parts["cargo"]["com"][2])
+    return bottom
+
+
+def payload_anchors(rig: RigCfg):
+    """Each cable's anchor in the payload body frame, [x, y, z], and its azimuth (rad), one per drone.
+
+    payload.anchors if given (a castor-cad physics file sets them); else anchor_radius and anchor_height at the angles
+    anchor_angles_deg, or at equal steps from angle_offset_deg.
+    """
+    n, p = rig.num_drones, rig.payload
+    if p.anchors is not None:
+        anchors = [np.asarray(a, dtype=float) for a in p.anchors]
+        return anchors, [math.atan2(a[1], a[0]) for a in anchors]
+    r_a = p.anchor_radius if p.anchor_radius is not None else (p.radius if n >= 2 else 0.0)
+    z_a = p.anchor_height if p.anchor_height is not None else p.height / 2.0
+    phi0 = math.radians(p.angle_offset_deg)
+    if p.anchor_angles_deg is not None:          # the real rig: its bars are at fixed 45 degree steps
+        angles = [phi0 + math.radians(a) for a in p.anchor_angles_deg]
+    else:
+        angles = [phi0 + 2.0 * math.pi * i / n for i in range(n)]
+    return [np.array([r_a * math.cos(phi), r_a * math.sin(phi), z_a]) for phi in angles], angles
 
 
 def rig_layout(rig: RigCfg, mount_local, rotor_envelope_radius, drone_mass, max_thrust_total) -> RigLayout:
     n = rig.num_drones
     p, f, c = rig.payload, rig.formation, rig.cable
-    r_a = p.anchor_radius if p.anchor_radius is not None else (p.radius if n >= 2 else 0.0)
-    z_a = p.anchor_height if p.anchor_height is not None else p.height / 2.0
+    anchors, angles = payload_anchors(rig)
+    if p.anchors is None:
+        r_a = p.anchor_radius if p.anchor_radius is not None else (p.radius if n >= 2 else 0.0)
+    else:  # one radius for the drones' circle: the anchors' mean distance from the payload axis
+        r_a = float(np.mean([math.hypot(a[0], a[1]) for a in anchors]))
     if f.horizontal_distance is not None:
         r_d = f.horizontal_distance
     else:
@@ -313,17 +358,15 @@ def rig_layout(rig: RigCfg, mount_local, rotor_envelope_radius, drone_mass, max_
     dz = math.sqrt(c.length ** 2 - (r_d - r_a) ** 2)
     theta = math.atan2(r_d - r_a, dz)
     centre = np.array([rig.spawn.position[0], rig.spawn.position[1], rig.spawn.payload_clearance + p.height / 2.0])
-    phi0 = math.radians(p.angle_offset_deg)
-    if p.anchor_angles_deg is not None:          # the real rig: its bars are at fixed 45 degree steps
-        angles = [phi0 + math.radians(a) for a in p.anchor_angles_deg]
-    else:
-        angles = [phi0 + 2.0 * math.pi * i / n for i in range(n)]
     anchors_local, anchors_world, mounts_world, drone_pos, drone_yaw = [], [], [], [], []
-    for phi in angles:
-        a = np.array([r_a * math.cos(phi), r_a * math.sin(phi), z_a])
+    for a, phi in zip(anchors, angles):
         anchors_local.append(a)
         anchors_world.append(centre + a)
-        m_w = centre + np.array([r_d * math.cos(phi), r_d * math.sin(phi), z_a + dz])
+        if p.anchors is None:   # anchors on one circle: the mounts on a circle of radius r_d
+            m_xy = (r_d * math.cos(phi), r_d * math.sin(phi))
+        else:                   # each mount the same distance out from its own anchor, along the anchor's azimuth
+            m_xy = (a[0] + (r_d - r_a) * math.cos(phi), a[1] + (r_d - r_a) * math.sin(phi))
+        m_w = centre + np.array([m_xy[0], m_xy[1], a[2] + dz])
         mounts_world.append(m_w)
         yaw = phi if f.drone_yaw == "outward" else 0.0
         drone_yaw.append(yaw)
