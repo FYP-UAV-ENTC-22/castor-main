@@ -63,11 +63,12 @@ castor-main/
 │   │   ├── PX4-Autopilot/    (fork) flight firmware; the RAPTOR neural-policy module
 │   │   └── tools/            MAVLink sniffer, RAPTOR goto
 │   ├── localization/         state estimation (empty for now)
-│   ├── planning/             the MARL policy: training source and onboard runtime
-│   │   ├── MARL_cooperative_aerial_manipulation_ext/   (fork) the RL task and training
+│   ├── planning/             the MARL policy's onboard runtime
+│   │   ├── MARL_cooperative_aerial_manipulation_ext/   (fork) the former training repo, until castor-training replaces it
 │   │   └── skrl/             (fork) RL algorithms (MAPPO / IPPO)
 │   ├── system/               state machine, behaviour trees, safety, MRM
 │   └── simulation/           Isaac Sim based simulation
+│       └── castor-training/  the CASTOR task and its training (Isaac Lab)
 │       ├── IsaacLab/         (fork) v2.3.0, patched for Isaac Sim 5.1
 │       ├── pegasus_simulator/  (fork) PX4 + ROS 2 bridge for Isaac Sim
 │       ├── assets/           S500 and payload rig generator, PX4 SITL settings
@@ -137,12 +138,11 @@ CI builds only the components that changed.
 ## Running a training smoke test
 
 ```bash
-source env/env.sh
-cd components/planning/MARL_cooperative_aerial_manipulation_ext
-isaac-python scripts/skrl/train.py \
-    --task=Isaac-flycrane-payload-decentralized-hovering-v0 \
-    --headless --num_envs=8 --max_iterations=3 --seed=42 --algorithm=MAPPO
+make sim-train-smoke      # castor-training's S500 task with setups/ACTIVE's thresholds, 3 iterations
 ```
+
+It runs `components/simulation/castor-training/scripts/train.py --setup active` in the simulation container; see
+that repo's README for training runs and `scripts/package.py`, which writes a run's policy into its setup.
 
 There is no test suite. Verification means a short headless run and reading the
 log.

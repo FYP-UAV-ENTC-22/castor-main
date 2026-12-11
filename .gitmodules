@@ -22,3 +22,6 @@
 [submodule "castor-payload"]
 	path = castor-payload
 	url = https://github.com/FYP-UAV-ENTC-22/castor-payload.git
+[submodule "components/simulation/castor-training"]
+	path = components/simulation/castor-training
+	url = https://github.com/FYP-UAV-ENTC-22/castor-training.git

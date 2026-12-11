@@ -206,7 +206,7 @@ make sim-image                  # docker/build_simulation.sh
 make sim-push                   # publish your build to the private package (token with write:packages)
 make sim-up                     # headless container, repo at /home/ws, GPU, host network
 make sim-shell
-make sim-train-smoke            # 3 MAPPO iterations on the flycrane hover task
+make sim-train-smoke            # 3 MAPPO iterations of castor-training's S500 task (setups/ACTIVE)
 make sim-px4                    # builds px4_sitl_default and px4_sitl_raptor into the PX4 checkout
 make sim-pegasus-ros2           # the configured rig, one disarmed PX4 SITL per drone (see below)
 make sim-gui                    # Isaac Sim on your display
@@ -217,7 +217,7 @@ make sim-down
 - The container runs as root, like the onboard ones (Fast DDS shared memory
   between them needs the same uid). The `sim-*` targets that write into the
   repo (training logs, PX4 builds) end with `sim-own`.
-- Python packages from the repo (Isaac Lab, Pegasus, skrl, the MARL ext) are not
+- Python packages from the repo (Isaac Lab, Pegasus, skrl, castor-training, the MARL ext) are not
   in the image: a `.pth` file points Isaac's Python at `/home/ws`, so a code
   change needs no rebuild. Their dependencies are baked in, resolved from their
   metadata files only, so a source edit doesn't invalidate those layers either:

@@ -391,6 +391,10 @@ RUN --mount=type=cache,id=castor-sim-pip,target=/root/.cache/pip,sharing=locked 
     && export PIP_CONSTRAINT=/opt/torch-constraints.txt PIP_DEFAULT_TIMEOUT=60 PIP_RETRIES=10 \
     && /isaac-sim/python.sh -m pip install ./skrl ./MARL_mav_carry_ext \
     && /isaac-sim/python.sh -m pip uninstall -y skrl MARL_mav_carry_ext
+# ONNX Runtime at the version the drones run (castor-planning), so a policy's parity check and castor-training's
+# packages are checked with the same runtime that flies them.
+RUN --mount=type=cache,id=castor-sim-pip,target=/root/.cache/pip,sharing=locked \
+    PIP_CONSTRAINT=/opt/torch-constraints.txt /isaac-sim/python.sh -m pip install onnxruntime==1.30.0
 
 # Small config files and helpers.
 COPY docker/fastdds_localhost.xml /opt/castor/fastdds_localhost.xml
@@ -407,6 +411,7 @@ RUN site=$(/isaac-sim/python.sh -c 'import site; print(site.getsitepackages()[0]
          echo /home/ws/components/simulation/pegasus_simulator/extensions/pegasus.simulator; \
          echo /home/ws/components/planning/skrl; \
          echo /home/ws/components/planning/MARL_cooperative_aerial_manipulation_ext/exts/MARL_mav_carry_ext; \
+         echo /home/ws/components/simulation/castor-training/source/castor_training; \
        } > "$site/castor-workspace.pth" \
     && mkdir -p /home/ws
 WORKDIR /home/ws
