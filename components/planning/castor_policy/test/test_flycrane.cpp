@@ -70,6 +70,18 @@ TEST(Flycrane, AdvanceIntegratesAndDerivesVelocity) {
   EXPECT_FALSE(sp.leashed);
 }
 
+TEST(Flycrane, ActionClipClampsEachComponentFirst) {
+  // as the env's action_clip: per component, before the step scale and the speed cap
+  Setpoint clipped, free;
+  clipped.position = free.position = {0, 0, 1};
+  advance(clipped, {1.5f, -0.5f, -3.0f}, {0, 0, 1}, 0.02, 0.02, 1.5, 0.0, 1.0, 1.0);
+  EXPECT_NEAR(clipped.position[0], 0.02, 1e-9);
+  EXPECT_NEAR(clipped.position[1], -0.01, 1e-9);
+  EXPECT_NEAR(clipped.position[2], 1.0 - 0.02, 1e-9);
+  advance(free, {1.5f, -0.5f, -3.0f}, {0, 0, 1}, 0.02, 0.02, 1.5);  // no clip: policies trained without one
+  EXPECT_NEAR(free.position[0], 0.03, 1e-9);
+}
+
 TEST(Flycrane, LeashKeepsSetpointNearTheDrone) {
   Setpoint sp;
   sp.position = {1.48, 0, 0};

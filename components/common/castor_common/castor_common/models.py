@@ -42,6 +42,7 @@ class Model:
             "setpoint_leash": float(flight["setpoint_leash"]),
             # ROS parameters cannot be None: 0 means no cap / no filter
             "setpoint_max_speed": float(flight.get("setpoint_max_speed") or 0.0),
+            "action_clip": float(flight.get("action_clip") or 0.0),
             "velocity_filter_s": float(flight.get("velocity_filter_s") or 0.0),
             "velocity_gain": float(flight.get("velocity_gain", 1.0)),
             "drone_speed_soft": float(flight.get("drone_speed_soft") or 0.0),

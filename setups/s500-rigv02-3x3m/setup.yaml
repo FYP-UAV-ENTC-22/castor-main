@@ -1,7 +1,7 @@
 # One CASTOR setup: every number of one configuration, and the policies trained for it. See setups/README.md.
 schema: 1
 name: s500-rigv02-3x3m
-status: planned
+status: trained
 description: >-
   Three S500s carrying the FreeCAD payload rig v0.2 (latches on ribs 0, 3 and 5: 0, 135 and 225 degrees) on
   3 m cables. No policy yet: castor-training trains the first one.
