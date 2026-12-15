@@ -10,6 +10,7 @@ string RAPTOR=raptor         # switch to the RAPTOR external mode
 string LAND=land             # PX4 Land mode at the current position; PX4 disarms on touchdown
 string POSITION=position     # PX4 Position mode (holds where it is; the RC sticks move it)
 string HOLD=hold             # PX4 Hold (Auto Loiter): holds where it is without RC input
+string OFFBOARD=offboard     # PX4 Offboard: PX4's position controller follows vehicle/setpoint (flight tests, temporary)
 
 builtin_interfaces/Time stamp
 string command
