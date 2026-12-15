@@ -141,13 +141,14 @@ sim-train-smoke: sim-up
 # the RAPTOR build), RENDER_EVERY=N (GUI: draw every Nth step, so rendering does not starve the stacks' policy loop
 # below its trained rate; try 10-20 if the payload will not lift with the window open), SIM_CPUS=<list> (taskset:
 # keep Isaac's main thread off a hybrid CPU's efficiency cores, e.g. 0-15 on an i7-14650HX; lscpu -e shows them).
+# NO_PAYLOAD=1: the drones in their formation, no payload or cables (free-flight checks such as the flight tests).
 # Needs make sim-px4 once.
 sim-pegasus-ros2: sim-up
 	@[ -n "$(HEADLESS)" ] || { command -v xhost >/dev/null && xhost +local: >/dev/null || echo "xhost not found; the GUI may not be allowed on the display"; }
 	$(SIM_EXEC) $(if $(SIM_CPUS),taskset -c $(SIM_CPUS)) /isaac-sim/python.sh components/simulation/stack_sim/stack_sim_pegasus.py --duration $(or $(DURATION),0) \
 	  $(if $(or $(POLICY),$(MODEL)),--policy $(or $(POLICY),$(MODEL))) $(if $(RIG),--rig $(RIG)) $(if $(HEADLESS),--headless) \
 	  $(if $(RENDER_EVERY),--render-every $(RENDER_EVERY)) \
-	  $(if $(PX4_BUILD),--build $(PX4_BUILD)); \
+	  $(if $(PX4_BUILD),--build $(PX4_BUILD)) $(if $(NO_PAYLOAD),--no-payload); \
 	  s=$$?; $(MAKE) --no-print-directory sim-own; exit $$s
 # Fast DDS shared-memory segments left in /dev/shm by killed containers (root-owned); only unused ones go.
 dds-shm-clean:
