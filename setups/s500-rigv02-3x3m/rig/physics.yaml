@@ -1,7 +1,7 @@
-# Written by castor-cad/payload_rig.py: estimated, not weighed. SI units, rig frame (z = 0 under the bottom
+# Written by castor-cad/payload_rig/payload_rig.py: estimated, not weighed. SI units, rig frame (z = 0 under the bottom
 # deck, x towards rib 0). Copy into castor-main setups/<name>/rig/ for the setup with these latch points.
 {
-  "source": "castor-cad/payload_rig.py",
+  "source": "castor-cad/payload_rig/payload_rig.py",
   "estimated": true,
   "assumptions": "assumed: ply 0.60 g/cm3, ABS 1.05 x 0.9 fill, TPU 1.2 x 0.4 fill, bought parts from datasheets; nothing weighed",
   "solenoid": "jf0530",

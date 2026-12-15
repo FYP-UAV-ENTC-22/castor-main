@@ -74,7 +74,7 @@ castor-main/
 │       ├── assets/           S500 and payload rig generator, PX4 SITL settings
 │       └── stack_sim/        the onboard stacks of a simulated team, on Pegasus + PX4 SITL
 ├── castor-payload/           (castor-payload) the payload's ESP32-S3 firmware: Wi-Fi access point, payload pose to the drones, LoRa status
-├── castor-cad/               (castor-cad) payload rig CAD
+├── castor-cad/               (castor-cad) hardware CAD, one folder per assembly: payload rig, drone-side cable mount
 └── castor-dashboard/         (castor-dashboard) ground station app: every drone's telemetry, RTK corrections; runs on a laptop, never on a Pi
 ```
 
