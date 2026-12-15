@@ -103,6 +103,8 @@ team() {
 }
 
 # robot <namespace> <id> <domain> <bridge port> <agent port> <team index>
+# fc.control: the compose file forwards setpoints and commands to PX4 anyway (enable_*:=true); control: true also
+# lets the system nodes that check it (raptor8, flight_test on feat/flight-tests) act.
 write_robot() {
     local ns=$1 id=$2 dom=$3 zport=$4 aport=$5 idx=$6 dir="$STATE/$1"
     mkdir -p "$dir/run" "$dir/log"
@@ -111,7 +113,7 @@ write_robot() {
 robot: {id: $id, namespace: $ns, hardware: sim}
 team: {size: $DRONES, index: $idx}
 ros: {domain_id: $dom}
-fc: {enabled: true, transport: udp, udp_port: $aport, px4_namespace: ""}
+fc: {enabled: true, control: true, transport: udp, udp_port: $aport, px4_namespace: ""}
 zenoh: {role: drone, connect: ["tcp/127.0.0.1:7447"], listen_address: 127.0.0.1, listen_port: $zport, multicast_scouting: false}
 EOF
     cat > "$dir/stack.env" <<EOF

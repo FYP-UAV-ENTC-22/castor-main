@@ -69,7 +69,7 @@ def generate_launch_description():
         DeclareLaunchArgument("enable_setpoint_output", default_value=str(cfg.fc.control).lower(),
                               description="Forward <ns>/vehicle/setpoint to PX4. Default: robot.yaml fc.control."),
         DeclareLaunchArgument("enable_commands", default_value=str(cfg.fc.control).lower(),
-                              description="Forward <ns>/vehicle/command (arm, takeoff, RAPTOR, land, position, hold) to PX4. Default: robot.yaml fc.control."),
+                              description="Forward <ns>/vehicle/command (arm, takeoff, RAPTOR, offboard, land, position, hold) to PX4. Default: robot.yaml fc.control."),
         LogInfo(condition=IfCondition(enable_commands),
                 msg="COMMANDS ENABLED: <ns>/vehicle/command is forwarded to PX4 vehicle_command"),
         LogInfo(condition=IfCondition(enable_setpoints),

@@ -1,5 +1,5 @@
 """System component: the supervisor (YASMIN + behaviour trees), the mission node, the RAPTOR figure-8
-switch (raptor8) and optional recording.
+switch (raptor8), the app's flight tests (flight_test, temporary: feat/flight-tests) and optional recording.
 
   record:=true            record this robot's topics to MCAP under /var/log/castor/bags
   takeoff_height:=2.0     mission node: metres above home before handing over to RAPTOR
@@ -73,6 +73,23 @@ def generate_launch_description():
         respawn_delay=RESPAWN_DELAY_S,
     )
 
+    # TEMPORARY (feat/flight-tests): the app's team flight tests. Idle until the app starts one.
+    flight_test = Node(
+        package="castor_supervisor",
+        executable="flight_test",
+        name="flight_test",
+        parameters=[{
+            "robot_id": cfg.robot_id,
+            "robot_namespace": cfg.namespace,
+            "team_index": cfg.team_index,
+            "control_enabled": cfg.fc.control,
+            "use_sim_time": LaunchConfiguration("use_sim_time"),
+        }],
+        output="screen",
+        respawn=True,
+        respawn_delay=RESPAWN_DELAY_S,
+    )
+
     bag_dir = os.path.join("/var/log/castor/bags", f"{cfg.namespace}_{datetime.now():%Y%m%d_%H%M%S}")
     recorder = ExecuteProcess(
         condition=IfCondition(LaunchConfiguration("record")),
@@ -87,5 +104,5 @@ def generate_launch_description():
         DeclareLaunchArgument("update_gate_path", default_value="/run/castor/update_gate"),
         DeclareLaunchArgument("takeoff_height", default_value="4.0"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
-        component_group("system", [supervisor, mission, raptor8, recorder]),
+        component_group("system", [supervisor, mission, raptor8, flight_test, recorder]),
     ])
