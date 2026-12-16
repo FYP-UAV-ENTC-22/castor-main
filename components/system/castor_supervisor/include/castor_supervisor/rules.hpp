@@ -13,6 +13,7 @@ struct VehicleView {
   bool armed{false};
   bool failsafe{false};
   bool preflight_ok{false};
+  bool last_armed{false};     // what PX4 said last time it was heard; false if never heard
 };
 
 // States in which a stack restart (image update) is harmless.
@@ -20,9 +21,12 @@ inline bool state_allows_update(const std::string &state) {
   return state == "BOOT" || state == "WAIT_COMPONENTS" || state == "IDLE";
 }
 
-// The update gate: only when idle and the vehicle is known to be disarmed. With
-// fc.enabled false (a bench Pi with no flight controller) there is nothing to
-// fly, so only the state matters.
+// The update gate: only when idle and the vehicle is not armed. While PX4 is
+// heard, it is what PX4 says now. While the FC is silent (unpowered on the
+// bench, or still booting) it is what PX4 said last: never heard, or last
+// heard disarmed, allows an update; last heard armed denies it (the drone may
+// be flying with a dead link). With fc.enabled false (a bench Pi with no
+// flight controller) there is nothing to fly, so only the state matters.
 inline bool update_allowed(const std::string &state, bool fc_enabled, const VehicleView &v) {
   if (!state_allows_update(state)) {
     return false;
@@ -30,7 +34,10 @@ inline bool update_allowed(const std::string &state, bool fc_enabled, const Vehi
   if (!fc_enabled) {
     return true;
   }
-  return v.fresh && v.fc_connected && !v.armed;
+  if (v.fresh && v.fc_connected) {
+    return !v.armed;
+  }
+  return !v.last_armed;
 }
 
 // The FC acts first on an emergency (failsafe); the supervisor follows it.

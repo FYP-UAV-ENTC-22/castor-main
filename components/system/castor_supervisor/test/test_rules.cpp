@@ -24,9 +24,23 @@ TEST(UpdateGate, OnlyIdleStatesAndDisarmed) {
   EXPECT_FALSE(update_allowed("EMERGENCY", true, disarmed()));
 }
 
-TEST(UpdateGate, UnknownVehicleStateDenies) {
-  // FC expected but silent: the vehicle might be flying with a dead link.
-  EXPECT_FALSE(update_allowed("IDLE", true, stale()));
+TEST(UpdateGate, SilentFcAllowsUnlessLastHeardArmed) {
+  // FC unpowered or still booting: never heard, or last heard disarmed.
+  EXPECT_TRUE(update_allowed("IDLE", true, stale()));
+  EXPECT_FALSE(update_allowed("MISSION", true, stale()));
+  // Last heard armed: the vehicle might be flying with a dead link.
+  VehicleView v = stale();
+  v.last_armed = true;
+  EXPECT_FALSE(update_allowed("IDLE", true, v));
+}
+
+TEST(UpdateGate, HeardFcDecidesByWhatItSaysNow) {
+  VehicleView v = disarmed();
+  v.last_armed = true;  // armed before, disarmed now
+  EXPECT_TRUE(update_allowed("IDLE", true, v));
+  v = armed();
+  v.last_armed = false;
+  EXPECT_FALSE(update_allowed("IDLE", true, v));
 }
 
 TEST(UpdateGate, BenchPiWithoutFc) {

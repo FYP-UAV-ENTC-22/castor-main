@@ -87,6 +87,9 @@ public:
       std::lock_guard<std::mutex> lk(mu_);
       vehicle_ = m;
       vehicle_time_ = now();
+      // With the link up, armed is what PX4 says now. Without it, vehicle_interface still sends
+      // what PX4 said last (false after a restart of it), so an armed one is kept.
+      last_armed_ = m.fc_connected ? m.armed : (last_armed_ || m.armed);
     });
     for (const auto &c : required_) {
       hb_subs_.push_back(create_subscription<Heartbeat>(root + "/" + c + "/heartbeat", 10, [this, c](const Heartbeat &) {
@@ -115,6 +118,7 @@ public:
   VehicleView vehicle_view() {
     std::lock_guard<std::mutex> lk(mu_);
     VehicleView v;
+    v.last_armed = last_armed_;
     if (vehicle_) {
       v.fresh = (now() - vehicle_time_).seconds() < vehicle_timeout_s_;
       v.fc_connected = vehicle_->fc_connected;
@@ -279,6 +283,7 @@ private:
 
   std::mutex mu_, gate_mu_;
   std::optional<VehicleState> vehicle_;
+  bool last_armed_{false};  // PX4's armed state when last heard (update gate)
   rclcpp::Time vehicle_time_;
   std::map<std::string, rclcpp::Time> heartbeats_;
   std::deque<std::string> commands_;
