@@ -1,7 +1,7 @@
-# Written by castor-cad/payload_rig.py: what the rig looks like (visual only). Binary STL, metres, rig
+# Written by castor-cad/payload_rig/payload_rig.py: what the rig looks like (visual only). Binary STL, metres, rig
 # frame (z = 0 under the bottom deck, x towards rib 0); `body` says which body of physics.yaml it moves with.
 {
-  "source": "castor-cad/payload_rig.py",
+  "source": "castor-cad/payload_rig/payload_rig.py",
   "latch_points": [
     0,
     3,
