@@ -1,6 +1,6 @@
 // TEMPORARY (feat/flight-tests): the flight tests flown by a team of simple simulated drones. Each drone runs its own
 // FlightTest; they hear each other's reports at 10 Hz, as over the bridge. The vehicle model: PX4 follows the
-// setpoint with a 0.3 s lag in Offboard or RAPTOR, Land comes down at 0.5 m/s, Hold stays put.
+// setpoint with a 0.3 s lag in Offboard or RAPTOR, Land comes down at 0.7 m/s (PX4's MPC_LAND_SPEED), Hold stays put.
 
 #include <gtest/gtest.h>
 
@@ -36,6 +36,9 @@ struct Drone {
   double max_z{-1e9};
   double left_ground_at{-1};
   double max_descent_rate{0};
+  bool detector_stuck{false};  // PX4's land detector never says landed in Offboard (height estimate off)
+  double touchdown_speed{-1};  // vertical speed when it reached the ground [m/s]
+  double lowest_setpoint{1e9}; // over the ground [m]
 
   double map_x() const { return x + offset[0]; }
   double map_y() const { return y + offset[1]; }
@@ -150,6 +153,12 @@ public:
       if (until && until()) return;
     }
   }
+  void configure(const std::function<void(Config &)> &f) {
+    for (auto &x : d) {
+      f(x.cfg);
+      x.ft = FlightTest(x.cfg);
+    }
+  }
   bool all(State s) const {
     for (const auto &x : d)
       if (x.ft.state() != s) return false;
@@ -182,10 +191,12 @@ private:
       me.z += (s.z - me.z) * k;
       me.yaw += wrap(s.yaw - me.yaw) * k;
     } else if (me.armed && me.nav == NAV_AUTO_LAND) {
-      me.z -= 0.5 * DT;
+      me.z -= 0.7 * DT;
     }
+    if (me.armed && me.out.setpoint) me.lowest_setpoint = std::min(me.lowest_setpoint, me.out.setpoint->z - me.ground);
     me.z = std::max(me.z, me.ground);
-    me.landed = me.z < me.ground + 0.02;
+    if (me.z <= me.ground && z0 > me.ground && me.left_ground_at >= 0) me.touchdown_speed = (z0 - me.z) / DT;
+    me.landed = me.z < me.ground + 0.02 && !(me.detector_stuck && me.nav != NAV_AUTO_LAND);
     if (!me.landed && me.left_ground_at < 0) me.left_ground_at = t;
     me.max_z = std::max(me.max_z, me.z - me.ground);
     if (me.nav != NAV_AUTO_LAND) me.max_descent_rate = std::max(me.max_descent_rate, (z0 - me.z) / DT);
@@ -263,10 +274,61 @@ TEST(FlightTest1, TheTeamTakesOffTogetherHoversAndLandsSlowly) {
     EXPECT_NEAR(x.max_z, 3.0, 0.1) << "robot " << x.cfg.robot_id;
     EXPECT_FALSE(x.armed);
     EXPECT_LT(x.max_descent_rate, 0.35);
+    EXPECT_GT(x.touchdown_speed, 0.0);
+    EXPECT_LT(x.touchdown_speed, 0.25) << "robot " << x.cfg.robot_id << " touched down hard";
+    EXPECT_GE(x.lowest_setpoint, -0.5 - 1e-6) << "the reference went too far under the ground";
+    EXPECT_EQ(std::count(x.requests.begin(), x.requests.end(), Fc::LAND), 0) << "PX4 Land was not needed";
     first = std::min(first, x.left_ground_at);
     last = std::max(last, x.left_ground_at);
   }
   EXPECT_LT(last - first, 0.1) << "the drones left the ground at different times";
+}
+
+TEST(FlightTest1, NotLandedInOffboardFallsBackToPx4Land) {
+  Team team = Team::triangle();
+  team.run(1.0);
+  team.start(1, 0, 2.0);
+  team.run(60.0, [&] { return team.all(HOVER); });
+  ASSERT_TRUE(team.all(HOVER));
+  team.d[1].detector_stuck = true;
+  team.run(120.0, [&] { return team.all(DONE); });
+  ASSERT_TRUE(team.all(DONE)) << team.d[1].out.report.text;
+  EXPECT_GT(std::count(team.d[1].requests.begin(), team.d[1].requests.end(), Fc::LAND), 0);
+  EXPECT_GE(team.d[1].lowest_setpoint, -0.5 - 1e-6);
+  EXPECT_FALSE(team.d[1].armed);
+  EXPECT_EQ(std::count(team.d[0].requests.begin(), team.d[0].requests.end(), Fc::LAND), 0);
+}
+
+TEST(FlightTest1, WithoutSoftLandingPx4LandsTheLastPart) {
+  Team team = Team::triangle();
+  team.configure([](Config &c) { c.soft_landing = false; });
+  team.run(1.0);
+  team.start(1, 0, 2.0);
+  team.run(120.0, [&] { return team.all(DONE); });
+  ASSERT_TRUE(team.all(DONE));
+  for (const auto &x : team.d) EXPECT_GT(std::count(x.requests.begin(), x.requests.end(), Fc::LAND), 0);
+}
+
+TEST(FlightTest1, FlysToTheConfiguredHeight) {
+  Team team = Team::triangle();
+  team.configure([](Config &c) { c.test1_height = 5.0; });
+  team.run(1.0);
+  team.start(1, 0, 2.0);
+  team.run(150.0, [&] { return team.all(DONE); });
+  ASSERT_TRUE(team.all(DONE));
+  for (const auto &x : team.d) EXPECT_NEAR(x.max_z, 5.0, 0.1) << "robot " << x.cfg.robot_id;
+}
+
+TEST(FlightTest1, APilotTakingOverInTheTouchdownAborts) {
+  Team team = Team::triangle();
+  team.run(1.0);
+  team.start(1, 0, 2.0);
+  team.run(120.0, [&] { return team.d[0].ft.state() == LANDING; });
+  ASSERT_EQ(team.d[0].ft.state(), LANDING);
+  team.d[0].nav = NAV_POSCTL;
+  team.run(0.5);
+  EXPECT_EQ(team.d[0].ft.state(), ABORTED);
+  EXPECT_EQ(std::count(team.d[0].requests.begin(), team.d[0].requests.end(), Fc::LAND), 0);
 }
 
 TEST(FlightTest1, OneDroneAloneLeadsItself) {
