@@ -1,8 +1,8 @@
 // TEMPORARY (feat/flight-tests): the app's two quick team flight tests, free of ROS so they can be unit-tested;
 // src/flight_test_node.cpp feeds it at 50 Hz. Removed when the system layer (dev-docs system map, phase 4) replaces it.
 //
-//   Test 1  all drones take off together, climb to 3 m above their own take-off point, hover hold_s, come down
-//           slowly to 0.3 m, PX4 Land, disarm.
+//   Test 1  all drones take off together, climb to test1_height (default 3 m, the launch file sets it) above their
+//           own take-off point, hover hold_s, come down slowly to 0.3 m, touch down slowly, disarm.
 //   Test 2  in the map frame (datum = the RTK base): take off together to the team's ground level + 4 m, turn to
 //           drone 1's heading ("forward"), fly to the slots of an equilateral triangle (side 3 m, drone 1 fixed at
 //           the front vertex, drone 2 behind-left, drone 3 behind-right), down to ground level + 3 m, then move the
@@ -19,7 +19,11 @@
 // needs drone 1 (team slot 0): it is the front vertex and the leader.
 //
 // Who flies: PX4's Offboard mode follows the setpoints from the ground up; with mode 1 the drones switch to RAPTOR
-// once they are at least raptor_min_height up, and back to Offboard before coming down. PX4 lands the last 0.3 m.
+// once they are at least raptor_min_height up, and back to Offboard before coming down. The last land_height (0.3 m)
+// is flown in Offboard too, at v_touchdown (0.2 m/s), the reference going on to at most land_below under the ground,
+// until PX4's land detector says landed. PX4's own Land cannot come down slower than 0.6 m/s (MPC_LAND_SPEED, no
+// distance sensor) and touched down at ~0.8 m/s, so it is only the fallback: not landed land_timeout_s after the
+// reference stopped, PX4 Land. soft_landing false: PX4 Land from land_height, as before.
 //
 // Safety, on every drone: the hold button, or a teammate silent for mate_timeout_s, stopped, too close, at another
 // height, or far off its own reference -> HELD (the reference freezes; the leader tells the whole team to hold).
@@ -117,7 +121,11 @@ struct Config {
   double test1_height{3.0};      // m above the take-off point
   double test2_level{3.0};       // m above the team's ground level
   double test2_extra{1.0};       // test 2 turns and forms this much higher
-  double land_height{0.3};       // m above the ground, then PX4 Land
+  double land_height{0.3};       // m above the ground: the descent's end, then the touchdown
+  bool soft_landing{true};       // touch down in Offboard at v_touchdown (else PX4 Land from land_height)
+  double v_touchdown{0.2};       // m/s, constant, the last land_height
+  double land_below{0.5};        // m, the touchdown reference stops this far under the ground (height may be off)
+  double land_timeout_s{3.0};    // not landed this long after the reference stopped -> PX4 Land
   double v_climb{0.5}, v_descend{0.3}, v_move{0.5};  // peak speeds [m/s]
   double yaw_rate{0.4};          // peak [rad/s]
   double start_delay_s{5.0};     // all ready -> climb starts (arming happens in this window)
@@ -282,8 +290,13 @@ struct Pose {
 struct Segment {
   Pose a, b;
   double t0{0}, dur{0};
+  bool linear{false};  // constant speed (the touchdown), else the rest-to-rest quintic
   Setpoint at(double t) const {
-    const auto [s, ds] = quintic(t, t0, dur);
+    auto [s, ds] = quintic(t, t0, dur);
+    if (linear) {
+      s = dur <= 0 || t >= t0 + dur ? 1.0 : t <= t0 ? 0.0 : (t - t0) / dur;
+      ds = dur > 0 && t > t0 && t < t0 + dur ? 1.0 / dur : 0.0;
+    }
     const double dyaw = wrap(b.yaw - a.yaw);
     return {a.x + (b.x - a.x) * s, a.y + (b.y - a.y) * s, a.z + (b.z - a.z) * s,
             (b.x - a.x) * ds,      (b.y - a.y) * ds,      (b.z - a.z) * ds,
@@ -550,7 +563,8 @@ private:
   void descend(double t0, double dur) {
     const Pose now = seg_ ? seg_->pose(in_->t) : pos_;
     Pose b = now;
-    b.z = (test_ == 2 ? plan_.level - cfg_.test2_level : ground_.z) + cfg_.land_height;
+    land_ground_z_ = test_ == 2 ? plan_.level - cfg_.test2_level : ground_.z;
+    b.z = land_ground_z_ + cfg_.land_height;
     seg_ = Segment{now, b, t0, dur};
     go(DESCEND, NONE);
   }
@@ -678,7 +692,27 @@ private:
       return;
     }
     landed_at_.reset();
+    if (cfg_.soft_landing && !land_fallback_) {
+      if (in_->nav_state == NAV_AUTO_LAND) { land_fallback_ = true; return; }  // PX4 landing on its own: let it
+      if (in_->nav_state == cfg_.raptor_nav_state && cfg_.raptor_nav_state != NAV_OFFBOARD) { request(Fc::OFFBOARD); return; }
+      if (in_->nav_state != NAV_OFFBOARD) { go(ABORTED, MODE_CHANGED); return; }  // the pilot has it
+      if (seg_ && seg_->done(t) && t > seg_->t0 + seg_->dur + cfg_.land_timeout_s) {
+        land_fallback_ = true;
+        note_ = "not landed: PX4 Land";
+      }
+      if (!land_fallback_) return;
+    }
     if (in_->nav_state != NAV_AUTO_LAND) request(Fc::LAND);
+  }
+
+  // The touchdown: from where the descent ended down at v_touchdown to land_below under the ground, then stay.
+  void touchdown() {
+    const double t = in_->t;
+    const Pose a = seg_ ? seg_->pose(t) : pos_;
+    Pose b = a;
+    b.z = land_ground_z_ - std::max(0.0, cfg_.land_below);
+    const double v = std::max(0.05, cfg_.v_touchdown);
+    seg_ = Segment{a, b, t, std::max(0.0, a.z - b.z) / v, true};
   }
 
   void hold(Reason r) {
@@ -959,7 +993,11 @@ private:
   void go(State s, Reason r) {
     if (s != state_) {
       t_state_ = in_->t;
-      if (s == LANDING) landed_at_.reset();
+      if (s == LANDING) {
+        landed_at_.reset();
+        land_fallback_ = false;
+        if (cfg_.soft_landing) touchdown();
+      }
       if (s == ARMING) offboard_seen_ = false;
       if (s == IDLE || s == READY || s == REFUSED) { abort_hold_ = abort_disarm_ = false; raptor_asked_.reset(); }
     }
@@ -1018,9 +1056,9 @@ private:
   uint32_t leader_id_{0};
   double hold_s_{10};
   bool formed_{false}, raptor_failed_{false}, offboard_seen_{false}, abort_hold_{false}, abort_disarm_{false};
-  bool have_pos_{false};
+  bool have_pos_{false}, land_fallback_{false};
   Pose pos_, ground_;
-  double ground_own_z_{0};
+  double ground_own_z_{0}, land_ground_z_{0};
   std::array<double, 2> fence_{0, 0};
   std::optional<std::array<double, 3>> offset_;
   std::optional<Segment> seg_;

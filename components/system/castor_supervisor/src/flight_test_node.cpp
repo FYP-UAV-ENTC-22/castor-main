@@ -130,6 +130,12 @@ public:
     cfg.side = declare_parameter<double>("side", cfg.side);
     cfg.test1_height = declare_parameter<double>("test1_height", cfg.test1_height);
     cfg.test2_level = declare_parameter<double>("test2_level", cfg.test2_level);
+    cfg.test2_extra = declare_parameter<double>("test2_extra", cfg.test2_extra);
+    cfg.land_height = declare_parameter<double>("land_height", cfg.land_height);
+    cfg.soft_landing = declare_parameter<bool>("soft_landing", cfg.soft_landing);
+    cfg.v_touchdown = declare_parameter<double>("v_touchdown", cfg.v_touchdown);
+    cfg.land_below = declare_parameter<double>("land_below", cfg.land_below);
+    cfg.land_timeout_s = declare_parameter<double>("land_timeout_s", cfg.land_timeout_s);
     cfg.v_climb = declare_parameter<double>("v_climb", cfg.v_climb);
     cfg.v_descend = declare_parameter<double>("v_descend", cfg.v_descend);
     cfg.v_move = declare_parameter<double>("v_move", cfg.v_move);
