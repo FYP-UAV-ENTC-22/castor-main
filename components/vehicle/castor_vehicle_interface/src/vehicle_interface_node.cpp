@@ -286,6 +286,9 @@ private:
       out.param1 = static_cast<float>(raptor_nav_state_);
     } else if (c.command == C::LAND) {
       out.command = P::VEHICLE_CMD_NAV_LAND;
+    } else if (c.command == C::OFFBOARD) {
+      out.command = P::VEHICLE_CMD_SET_NAV_STATE;
+      out.param1 = static_cast<float>(VehicleStatus::NAVIGATION_STATE_OFFBOARD);
     } else if (c.command == C::POSITION || c.command == C::HOLD) {
       out.command = P::VEHICLE_CMD_SET_NAV_STATE;
       out.param1 = static_cast<float>(c.command == C::POSITION ? VehicleStatus::NAVIGATION_STATE_POSCTL

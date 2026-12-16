@@ -30,6 +30,7 @@ _DRONE_TOPICS = [
     "system/state",
     "system/mission",
     "system/raptor",
+    "system/test",          # TEMPORARY (feat/flight-tests): flight-test state, teammates and the ESP read it
     "planning/status",
     "localization/payload_link",
 ]
@@ -62,7 +63,7 @@ def allowed_subscribers(cfg: RobotConfig) -> list[str]:
     """
     if cfg.zenoh.role == "ground_station":
         return [f"/{_ANY_DRONE}/{t}" for t in _DRONE_TOPICS]
-    return ["/team/.*", _PAYLOAD_TOPICS, f"/{_ANY_DRONE}/system/mission"]
+    return ["/team/.*", _PAYLOAD_TOPICS, f"/{_ANY_DRONE}/system/(mission|test)"]
 
 
 def render(cfg: RobotConfig, domain_id: int | None = None) -> dict:
