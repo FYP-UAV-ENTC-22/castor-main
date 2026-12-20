@@ -104,7 +104,7 @@ team() {
 
 # robot <namespace> <id> <domain> <bridge port> <agent port> <team index>
 # fc.control: the compose file forwards setpoints and commands to PX4 anyway (enable_*:=true); control: true also
-# lets the system nodes that check it (raptor8, flight_test on feat/flight-tests) act.
+# lets the system nodes that check it (raptor8) act.
 write_robot() {
     local ns=$1 id=$2 dom=$3 zport=$4 aport=$5 idx=$6 dir="$STATE/$1"
     mkdir -p "$dir/run" "$dir/log"

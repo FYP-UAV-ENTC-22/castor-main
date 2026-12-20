@@ -17,7 +17,7 @@ find_package(castor_interfaces REQUIRED)
 add_executable(world_frame src/world_frame_node.cpp)
 target_include_directories(world_frame PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(world_frame PRIVATE rclcpp::rclcpp ${geometry_msgs_TARGETS} ${nav_msgs_TARGETS}
-  ${sensor_msgs_TARGETS} ${castor_interfaces_TARGETS})
+  ${sensor_msgs_TARGETS})
 
 add_executable(payload_link src/payload_link_node.cpp)
 target_link_libraries(payload_link PRIVATE rclcpp::rclcpp ${castor_interfaces_TARGETS} ${nav_msgs_TARGETS})

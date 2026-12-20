@@ -36,24 +36,3 @@ TEST(Datum, SouthWestIsNegative) {
   EXPECT_NEAR(p[1], -1e-5 * M_PI / 180.0 * kEarthRadius, 1e-4);
   EXPECT_NEAR(p[2], -6.0, 1e-12);
 }
-
-TEST(TeamDatum, ParsesTheAppsDatum) {
-  const auto d = castor_localization::parse_team_datum("datum 1a2b 6.7951234 79.9009876 -85.123");
-  ASSERT_TRUE(d);
-  EXPECT_EQ(d->id, 0x1a2b);
-  EXPECT_DOUBLE_EQ(d->point.latitude, 6.7951234);
-  EXPECT_DOUBLE_EQ(d->point.longitude, 79.9009876);
-  EXPECT_DOUBLE_EQ(d->point.altitude, -85.123);
-}
-
-TEST(TeamDatum, RejectsAnythingElse) {
-  using castor_localization::parse_team_datum;
-  EXPECT_FALSE(parse_team_datum(""));
-  EXPECT_FALSE(parse_team_datum("figure8"));
-  EXPECT_FALSE(parse_team_datum("datum 0 6.79 79.90 20"));       // id 0 means none
-  EXPECT_FALSE(parse_team_datum("datum ffff 6.79 79.90 20"));    // reserved for the launch datum
-  EXPECT_FALSE(parse_team_datum("datum 12 6.79 79.90"));         // no altitude
-  EXPECT_FALSE(parse_team_datum("datum 12 96.0 79.90 20"));      // latitude out of range
-  EXPECT_FALSE(parse_team_datum("datum 12 6.79 79.90 20 x"));    // trailing text
-  EXPECT_FALSE(parse_team_datum("datum 12 nan 79.90 20"));
-}

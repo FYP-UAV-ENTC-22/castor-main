@@ -121,10 +121,9 @@ def test_bridge_config(tmp_path):
     assert "/drone2/system/raptor" in ros["allow"]["publishers"]   # the ESP reads it for the app
     assert not any("fmu" in p for p in ros["allow"]["publishers"] + ros["allow"]["subscribers"])
     assert ros["allow"]["service_servers"] == [] and ros["allow"]["action_clients"] == []
-    assert "/drone2/system/test" in ros["allow"]["publishers"]     # flight tests (feat/flight-tests)
-    # team commands, the payload's state, and of other drones only their mission and flight-test state
+    # team commands, the payload's state, and of other drones only their mission state
     assert ros["allow"]["subscribers"] == ["/team/.*", "/payload[a-z0-9_]*/vehicle/(odom|state)",
-                                           "/[a-z][a-z0-9_]*/system/(mission|test)"]
+                                           "/[a-z][a-z0-9_]*/system/mission"]
     # routers only connect to what multicast finds if told to
     assert doc["scouting"]["multicast"]["autoconnect"] == {"router": ["router"]}
 
