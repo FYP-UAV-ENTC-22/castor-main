@@ -15,7 +15,7 @@
 // (enable_setpoint_output, enable_commands). Only finite position + velocity +
 // yaw setpoints are forwarded (RAPTOR rejects anything else); RAPTOR itself holds
 // position when setpoints stop for 200 ms. Commands are ARM, DISARM, TAKEOFF,
-// RAPTOR, LAND, POSITION and HOLD only; PX4's own arming checks and failsafes still apply.
+// RAPTOR, OFFBOARD, LAND, POSITION and HOLD only; PX4's own arming checks and failsafes still apply.
 
 #include <chrono>
 #include <cmath>

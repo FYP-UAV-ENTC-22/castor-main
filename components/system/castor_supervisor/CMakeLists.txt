@@ -14,7 +14,6 @@ find_package(behaviortree_cpp REQUIRED)
 find_package(castor_interfaces REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
-find_package(sensor_msgs REQUIRED)
 
 add_executable(supervisor src/supervisor_node.cpp)
 target_include_directories(supervisor PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -30,12 +29,7 @@ add_executable(raptor8 src/raptor8_node.cpp)
 target_include_directories(raptor8 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 ament_target_dependencies(raptor8 rclcpp castor_interfaces nav_msgs)
 
-# TEMPORARY (feat/flight-tests): the app's team flight tests.
-add_executable(flight_test src/flight_test_node.cpp)
-target_include_directories(flight_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-ament_target_dependencies(flight_test rclcpp castor_interfaces geometry_msgs nav_msgs sensor_msgs)
-
-install(TARGETS supervisor mission raptor8 flight_test DESTINATION lib/${PROJECT_NAME})
+install(TARGETS supervisor mission raptor8 DESTINATION lib/${PROJECT_NAME})
 install(DIRECTORY trees DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
@@ -46,8 +40,6 @@ if(BUILD_TESTING)
   target_include_directories(test_mission PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   ament_add_gtest(test_raptor8 test/test_raptor8.cpp)
   target_include_directories(test_raptor8 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  ament_add_gtest(test_flight_test test/test_flight_test.cpp)
-  target_include_directories(test_flight_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 endif()
 
 ament_package()

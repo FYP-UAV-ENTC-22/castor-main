@@ -141,9 +141,8 @@ sim-train-smoke: sim-up
 # the RAPTOR build), RENDER_EVERY=N (GUI: draw every Nth step, so rendering does not starve the stacks' policy loop
 # below its trained rate; try 10-20 if the payload will not lift with the window open), SIM_CPUS=<list> (taskset:
 # keep Isaac's main thread off a hybrid CPU's efficiency cores, e.g. 0-15 on an i7-14650HX; lscpu -e shows them).
-# NO_PAYLOAD=1: the drones in their formation, no payload or cables (free-flight checks such as the flight tests),
-# spread to SPREAD m from the centre (default 2.5: at least 3.5 m apart; the rig's own spacing leaves two drones
-# 2.5 m apart, under the flight tests' limits).
+# NO_PAYLOAD=1: the drones in their formation, no payload or cables (free-flight checks), spread to SPREAD m from
+# the centre (default 2.5: at least 3.5 m apart; the rig's own spacing leaves two drones only 2.5 m apart).
 # Needs make sim-px4 once.
 sim-pegasus-ros2: sim-up
 	@[ -n "$(HEADLESS)" ] || { command -v xhost >/dev/null && xhost +local: >/dev/null || echo "xhost not found; the GUI may not be allowed on the display"; }
